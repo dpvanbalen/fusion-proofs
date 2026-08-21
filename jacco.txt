@@ -1,0 +1,105 @@
+L ::= λ x . L | L · L | x
+    | suc | zero | fold-ℕ   -- naturals
+    | op x₁ ... xₙ
+
+LABEL ::= 0 | 1 | ...
+
+--   data Ty
+--
+--   data L : list Ty → Ty → ℕ → Set where
+--     ...
+--     var : τ ∈ Γ → L Γ τ 0
+--     _·_ : L Γ (σ ⇒ τ) i → L Γ σ j → L Γ τ (i + j)
+--     op : Op τ → L Γ τ 1
+--     ...
+--
+--   data K : list Ty → Ty → Set where
+--     ...
+
+-- lookupOp : L Γ n → Fin n → Op × (Δ : list Ty × Γ ⊑ Δ)
+--
+-- Fin n → Fin m (m = aantal clusters)
+
+-- data Constraint (n : ℕ) : Set where
+--     {
+--       _<=_ : Fin n → Fin n → Set -- + alle laws van PO
+--       refl : ... <= ...
+--       trans : ...
+--       antisym : ...
+--     }
+
+-- data Solution (n : ℕ) (_<=_ : Constraint n) =
+     { m : ℕ
+     , clusterOf : Fin n → Fin m
+     , proof : ∀ (i j : Fin n) → i <= j → clusterOf i ≤ clusterOf j
+     }
+--
+-- ast : L [] τ 3
+-- x : Solution 3
+
+-- analyze : L Γ τ n → Contraint n
+-- optimize : (p : L Γ τ n) → Solution n (analyze p) → K Γ τ
+
+-- sound : (p : L Γ τ n) (s : Solution n (analyze p)) → ⟦ p ⟧ₗ ≡ ⟦ optimize p s ⟧ₖ
+
+ys = map f xs
+zs = map g ys
+
+op ::= map | generate | zipWith
+
+K ::= λ x . K | K · K | x
+    | suc | zero | fold-ℕ   -- naturals
+    | cluster C
+
+C ::= node (τ₁ × ... × τ₂) (σ₁ × ... × σ₂) C C
+    | leaf op [x₀, ..., xₙ]
+
+
+solution ::= 
+
+-----------------------------------
+xs : list Int
+ys : list Int
+
+zipWith f (map g xs) (map h ys) : list Int
+
+=============>
+
+cluster
+
+    -- ([Int] × [Int]) → [Int]
+    -- λ (xs , ys) →
+    --   let gxs = (λ xs → map g xs) xs
+    --   let r = (λ (ys , gxs) →
+                     let hys = (λ ys → map h ys) ys
+                       in let r = (λ (gxs , hys) → zipWith f gxs hys) (gxs , hys)
+                         in r
+                 ) ys gxs
+    --   in r
+
+
+  node
+    [↓ xs : [Int], ↓ ys : [Int], ↑ r : [Int]]
+    (leaf
+       [↓ xs, ↑ gxs : [Int]]
+       map [g, xs]
+    )
+    (node
+      [↓ ys, ↓ gxs , ↑ r]
+      (leaf
+        [↓ ys, ↑ hys : [Int]]
+        map [h, ys]
+      )
+      (leaf
+        [↓ gxs , ↓ hys, ↑ r])
+        zipWith [f, gxs, hys]
+    )
+
+------------------------------------
+
+
+node (int) (int) (leaf map) (leaf map)
+
+λx. ((λy. bla) n) m
+
+
