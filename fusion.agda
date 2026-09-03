@@ -170,12 +170,13 @@ analyze l = {!!}
 -- given a solution and a proof that it's valid, make a K.
 -- note: there is no implementation here that finds this solution or makes such a proof,
 -- so this is not executable out-of-the-box. If Constraint and analyze faithfully mirror
--- the ILP constraints, this just leaves an ILP solver-shaped gap in the proof
+-- the ILP constraints, this just leaves an ILP solver-shaped gap in the proof.
+-- If instead, Constraint/analyze are impossible to satisfy, this proof is vacuously useless.
 optimize : {τ : ATy} {n : ℕ} → (p : L [] τ n) → (s : Solution n) → (analyze p s) → K [] τ
 optimize l s c = let clusternumbers = Data.List.mapMaybe Data.List.NonEmpty.fromList (Data.List.map (λ m → filter (λ i → Solution.clusterOf s i Data.Fin.≟ m) (allFin _)) (allFin _))
                      clusterops = Data.List.map (Data.List.NonEmpty.map (lookupOp l)) clusternumbers
                      clusters = Data.List.map (Data.List.NonEmpty.foldl (λ k (envl , aty , o) → {!!}) (λ (env , aty , o) → {!!})) clusterops
-                 in {! clusters !}
+                 in {! clusterops !}
 
 -- the point of this whole file
 -- plan: induction with outputs outermost
