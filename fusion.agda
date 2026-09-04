@@ -16,6 +16,9 @@ open import Function.Base using (_∘_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive
 open import Relation.Binary.PropositionalEquality
 
+------
+-- language definitions
+------
 data ETy : Set where
     int : ℕ → ETy
     _⇒_ : ETy → ETy → ETy
@@ -113,11 +116,10 @@ data K : ctxt → ATy → Set where
       → K Γ       τ 
   unit : {Γ : ctxt} → K Γ unt
   cluster : {Γ : ctxt} {τ : ATy} → Cluster Γ τ → K Γ τ
-  
 
-
-
+--------
 -- interpreters
+--------
 ⟦_⟧ₑ : {a : ETy} {Γ : ctxt} → EOp Γ a → Environment Γ → fromETy a
 ⟦ prim x ⟧ₑ env = x
 ⟦ idx xs i ⟧ₑ env = lookup ATy env xs (⟦ i ⟧ₑ env)
@@ -143,6 +145,11 @@ data K : ctxt → ATy → Set where
 ⟦ unit ⟧ₖ _ = tt
 ⟦ cluster c ⟧ₖ env = ⟦ c ⟧ₓ env
 
+
+
+--------------
+-- utilities to analyze/traverse/build these ASTs
+--------------
 lookupOp : {Γ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → Fin n → Σ ctxt (Σ ATy ∘ Op)
 lookupOp (lam l) n = lookupOp l n
 lookupOp (_$_ {i = i} f x) n with splitAt i n
@@ -150,16 +157,45 @@ lookupOp (_$_ {i = i} f x) n with splitAt i n
 ... | inj₂ fin2 = lookupOp x fin2
 lookupOp (op {τ = τ} {Γ = Γ} o) zero = Γ , τ , o
 
+-- Γ contains Δ
+Weakening : ctxt → ctxt → Set
+Weakening Γ Δ = ∀ {τ} → τ ∈ Δ → τ ∈ Γ
+
+-- only those elements of Γ that L actually uses
+getUsedEnv : {Γ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → ctxt
+getUsedEnv = {!!}
+
+strengthenL : {Γ : ctxt} {n : ℕ} {τ : ATy} → (l : L Γ τ n) → L (getUsedEnv l) τ n
+strengthenL = {!!}
+
+weakenL : {Γ Δ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → Weakening Δ Γ → L Δ τ n
+weakenL = {!!}
+
+-- todo: add the list of previous tau's to the Γ in the Weakening (might need to use something other than a List for that)
+-- todo: output type of cluster.
+-- mkCluster : List (Σ ctxt λ γ → Σ ATy λ τ → L γ τ n × Weakening Γ γ) → Cluster Γ _
+
+--------------
+-- proofs
+--------------
+
 -- output of ILP solver: assignment of ops to clusters
 record Solution (n : ℕ) : Set where
   field
      m : ℕ -- number of clusters
      clusterOf : Fin n → Fin m
 
--- this encodes the ILP constraints
+-- this should encode the ILP constraints
+-- todo: maybe Solution n → Set isn't right? need an inspectable list of specific proofs
+-- toAdd: 
+--  - assign each (Fin m) a ctxt Γ (call this function 'foo')
+--  - define a separate function 'bar' that, given a Fin n, returns a list of the result types of every *smaller* Fin n that maps to the same Fin m
+--  - for every x : Fin n, Weakening (foo (clusterOf x)) (bar x ++ getUsedEnv (lookupOp x))
 Constraint : {Γ : ctxt} {τ : ATy} {n : ℕ} → L Γ τ n → Set₁
 Constraint {n = n} _ = Solution n → Set
- 
+-- @LLM: please define a good Constraint type
+
+
 
 -- Graph.hs
 -- makes a predicate over solutions
@@ -174,9 +210,7 @@ analyze l = {!!}
 -- If instead, Constraint/analyze are impossible to satisfy, this proof is vacuously useless.
 optimize : {τ : ATy} {n : ℕ} → (p : L [] τ n) → (s : Solution n) → (analyze p s) → K [] τ
 optimize l s c = let clusternumbers = Data.List.mapMaybe Data.List.NonEmpty.fromList (Data.List.map (λ m → filter (λ i → Solution.clusterOf s i Data.Fin.≟ m) (allFin _)) (allFin _))
-                     clusterops = Data.List.map (Data.List.NonEmpty.map (lookupOp l)) clusternumbers
-                     clusters = Data.List.map (Data.List.NonEmpty.foldl (λ k (envl , aty , o) → {!!}) (λ (env , aty , o) → {!!})) clusterops
-                 in {! clusterops !}
+                 in {! clusternumbers !}
 
 -- the point of this whole file
 -- plan: induction with outputs outermost
