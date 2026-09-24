@@ -1,20 +1,21 @@
-{-# OPTIONS --safe #-}
 open import Agda.Builtin.Sigma
-open import Data.Product
-open import Data.Unit
 open import Data.Bool
-open import Data.List using (filter; allFin; _++_)
-import Data.List.NonEmpty
 open import Data.Fin
-open import Relation.Nullary.Decidable using (no; yes)
+open import Data.List using (filter; allFin; _++_)
+import      Data.List.NonEmpty
 open import Data.Nat
+open import Data.Product
 open import Data.Star.Decoration
-open import Data.Star.Environment using ( Ctxt; _∋_; vz; vs; Env; lookup )
+open import Data.Star.Environment
 open import Data.Star.List
+open import Data.Star.Pointer using (step; done; result)
 open import Data.Sum using (_⊎_; inj₁; inj₂)
+open import Data.Unit
 open import Function.Base using (_∘_)
+open import Level
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive
 open import Relation.Binary.PropositionalEquality
+open import Relation.Nullary.Decidable using (no; yes)
 
 ------
 -- language definitions
@@ -58,7 +59,7 @@ data EOp : ctxt -> ETy -> Set where
 -- array primitives
 data Op : ctxt → ATy → Set where
   Map : {Γ : ctxt} {a b : ETy} {n : ℕ}
-      → fromETy (a ⇒ b) -- TODO: need an expression language instead to add indexing into arrays
+      → EOp Γ (a ⇒ b)
       → Op Γ (arr n a ≡> arr n b)
   Generate : {Γ : ctxt} {a : ETy} {n : ℕ} → EOp Γ (int n) → EOp Γ (int n ⇒ a) → Op Γ (arr n a)
 
@@ -125,7 +126,7 @@ data K : ctxt → ATy → Set where
 ⟦ idx xs i ⟧ₑ env = lookup ATy env xs (⟦ i ⟧ₑ env)
 
 ⟦_⟧ₒ : {Γ : ctxt} {τ : ATy} → Op Γ τ → Environment Γ → fromATy τ
-⟦ Map f ⟧ₒ env = λ xs → f ∘ xs
+⟦ Map f ⟧ₒ env = λ xs → ⟦ f ⟧ₑ env ∘ xs
 ⟦ Generate n f ⟧ₒ env = ⟦ f ⟧ₑ env
 
 ⟦_⟧ₗ : {Γ : ctxt} {τ : ATy} {n : ℕ} → L Γ τ n → Environment Γ → fromATy τ 
@@ -158,22 +159,88 @@ lookupOp (_$_ {i = i} f x) n with splitAt i n
 lookupOp (op {τ = τ} {Γ = Γ} o) zero = Γ , τ , o
 
 -- Γ contains Δ
-Weakening : ctxt → ctxt → Set
-Weakening Γ Δ = ∀ {τ} → τ ∈ Δ → τ ∈ Γ
+-- Weakening : ctxt → ctxt → Set
+-- Weakening Γ Δ = ∀ {τ} → τ ∈ Δ → τ ∈ Γ
 
--- only those elements of Γ that L actually uses
-getUsedEnv : {Γ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → ctxt
-getUsedEnv = {!!}
+data Weakening : ctxt → ctxt → Set where
+  wbase : Weakening [] []
+  wyes : {small big : ctxt} {a : ATy} → Weakening small big → Weakening (a ∷ small) (a ∷ big)
+  wno : {small big : ctxt} {a : ATy} → Weakening small big → Weakening small (a ∷ big)
 
-strengthenL : {Γ : ctxt} {n : ℕ} {τ : ATy} → (l : L Γ τ n) → L (getUsedEnv l) τ n
-strengthenL = {!!}
+wempty : {Γ : ctxt} -> Weakening [] Γ
+wempty {ε} = wbase
+wempty {a ◅ Γ} = wno wempty
 
-weakenL : {Γ Δ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → Weakening Δ Γ → L Δ τ n
-weakenL = {!!}
+wid : {Γ : ctxt} → Weakening Γ Γ
+wid {ε} = wbase
+wid {a ◅ Γ} = wyes wid
 
--- todo: add the list of previous tau's to the Γ in the Weakening (might need to use something other than a List for that)
--- todo: output type of cluster.
--- mkCluster : List (Σ ctxt λ γ → Σ ATy λ τ → L γ τ n × Weakening Γ γ) → Cluster Γ _
+wboth : {Γ α β : ctxt} → Weakening α Γ → Weakening β Γ → Σ ctxt λ γ → Weakening γ Γ × Weakening α γ × Weakening β γ
+wboth wbase wbase = [] , wbase , wbase , wbase
+wboth {τ ◅ Γ} (wno a) (wno b) with wboth a b
+... | xs , b , l , r = xs , wno b , l , r
+wboth {τ ◅ Γ} (wyes a) (wyes b) with wboth a b
+... | xs , b , l , r = τ ∷ xs , wyes b , wyes l , wyes r
+wboth {τ ◅ Γ} (wno a) (wyes b) with wboth a b
+... | xs , b , l , r = τ ∷ xs , wyes b , wno l , wyes r
+wboth {τ ◅ Γ} (wyes a) (wno b) with wboth a b
+... | xs , b , l , r = τ ∷ xs , wyes b , wyes l , wno r
+
+ixw : {τ : ATy} {Γ : ctxt} → τ ∈ Γ → Weakening (τ ∷ []) Γ
+ixw {_} {_ ◅ Γ} (done refl ◅ _) = wyes wempty
+ixw (step _ ◅ ix) = wno (ixw ix)
+
+weakenIdx : {Γ Δ : ctxt} {τ : ATy} → τ ∈ Γ → Weakening Γ Δ → τ ∈ Δ
+weakenIdx (done refl ◅ ix) (wno w) = step _ ◅ weakenIdx (done refl ◅ ix) w
+weakenIdx (step _ ◅ ix) (wno w) = step _ ◅ weakenIdx (step _ ◅ ix) w
+weakenIdx (done refl ◅ ε) (wyes w) = done refl ◅ ε
+weakenIdx (step _ ◅ ix) (wyes w) = step _ ◅ weakenIdx ix w
+
+weakenEOp : {Γ Δ : ctxt} {τ : ETy} → EOp Γ τ → Weakening Γ Δ → EOp Δ τ
+weakenEOp (prim x) w = prim x
+weakenEOp (idx x e) w = idx (weakenIdx x w) (weakenEOp e w)
+
+weakenOp : {Γ Δ : ctxt} {τ : ATy} → Op Γ τ → Weakening Γ Δ → Op Δ τ
+weakenOp (Map f) w = Map (weakenEOp f w)
+weakenOp (Generate n f) w = Generate (weakenEOp n w) (weakenEOp f w)
+
+weakenL : {Γ Δ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → Weakening Γ Δ → L Δ τ n
+weakenL (var x) w = var (weakenIdx x w)
+weakenL (lam l) w = lam (weakenL l (wyes w))
+weakenL (f $ x) w = weakenL f w $ weakenL x w
+weakenL (op o) w = op (weakenOp o w)
+
+-- minimize the environment of an EOp, Op, or L to only those elements that it uses
+strongestEOp : {Γ : ctxt} {τ : ETy} → EOp Γ τ → Σ ctxt λ γ → EOp γ τ × Weakening γ Γ
+strongestEOp (prim x) = [] , prim x , wempty
+strongestEOp (idx ix e) with strongestEOp e
+... | Γ , e' , w with wboth (ixw ix) w
+... | Δ , b , l , r = Δ , idx (weakenIdx (done refl ◅ ε) l) (weakenEOp e' r) , b
+
+strongestOp : {Γ : ctxt} {τ : ATy} → Op Γ τ → Σ ctxt λ γ → Op γ τ × Weakening γ Γ
+strongestOp (Map f) with strongestEOp f
+... | Γ , f' , w = Γ , Map f' , w
+strongestOp (Generate n f) with strongestEOp n | strongestEOp f
+... | Γn , n' , wn | Γf , f' , wf with wboth wn wf
+... | Δ , wb , wl , wr = Δ , Generate (weakenEOp n' wl) (weakenEOp f' wr) , wb
+
+strongestL : {Γ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → Σ ctxt λ γ → L γ τ n × Weakening γ Γ
+strongestL (var {τ} ix) = τ ∷ [] , var (done refl ◅ ε) , ixw ix
+strongestL (lam l) with strongestL l
+... | τ ◅ Γ , l' , wyes w = Γ , lam l' , w
+... | Γ , l' , wno w = Γ , lam (weakenL l' (wno wid)) , w
+strongestL (f $ x) with strongestL f | strongestL x
+... | Γf , f' , wf | Γx , x' , wx with wboth wf wx
+... | Γ , wb , wl , wr = Γ , weakenL f' wl $ weakenL x' wr , wb
+strongestL (op o) with strongestOp o
+... | Γ , o' , w = Γ , op o' , w
+
+
+-- todo:
+-- mkCluster: combine some ops into a cluster.
+-- Needs some form of proof that, given some Γ, they all have type Op Δ,
+-- where everything in Δ is either in Γ or the result of something earlier in this cluster
+
 
 --------------
 -- proofs
@@ -193,7 +260,6 @@ record Solution (n : ℕ) : Set where
 --  - for every x : Fin n, Weakening (foo (clusterOf x)) (bar x ++ getUsedEnv (lookupOp x))
 Constraint : {Γ : ctxt} {τ : ATy} {n : ℕ} → L Γ τ n → Set₁
 Constraint {n = n} _ = Solution n → Set
--- @LLM: please define a good Constraint type
 
 
 
