@@ -66,13 +66,10 @@ data Op : ctxt → ATy → Set where
 -- pre-fusion AST
 data L : ctxt → ATy → ℕ → Set where
   var : {τ : ATy} {Γ : ctxt} → τ ∈ Γ → L Γ τ 0
-  lam : {σ τ : ATy} {Γ : ctxt} {i : ℕ}
-      → L (σ ∷ Γ) τ       i
-      → L      Γ (σ ≡> τ) i
-  _$_ : {σ τ : ATy} {Γ : ctxt} {i j : ℕ}
-      → L Γ (σ ≡> τ) i
-      → L Γ  σ       j
-      → L Γ       τ (i Data.Nat.+ j)
+  alet : {σ τ : ATy} {Γ : ctxt} {i j : ℕ}
+       → L Γ σ i
+       → L (σ ∷ Γ) τ j
+       → L Γ τ (i Data.Nat.+ j)
   op : {τ : ATy} {Γ : ctxt} → Op Γ τ → L Γ τ 1
 
 data Fusion : List (ℕ × ETy) → List (ℕ × ETy) → List (ℕ × ETy) → List (ℕ × ETy) → List (ℕ × ETy) → List (ℕ × ETy) → Set where
@@ -108,13 +105,10 @@ data Cluster : ctxt → ATy → Set where
 -- fused AST
 data K : ctxt → ATy → Set where
   var : {τ : ATy} {Γ : ctxt} → τ ∈ Γ → K Γ τ
-  lam : {σ τ : ATy} {Γ : ctxt} {i : ℕ}
-      → K (σ ∷ Γ) τ       
-      → K      Γ (σ ≡> τ) 
-  _$_ : {σ τ : ATy} {Γ : ctxt} {i j : ℕ}
-      → K Γ (σ ≡> τ)
-      → K Γ  σ      
-      → K Γ       τ 
+  alet : {σ τ : ATy} {Γ : ctxt}
+       → K Γ σ
+       → K (σ ∷ Γ) τ
+       → K Γ τ
   unit : {Γ : ctxt} → K Γ unt
   cluster : {Γ : ctxt} {τ : ATy} → Cluster Γ τ → K Γ τ
 
@@ -131,8 +125,7 @@ data K : ctxt → ATy → Set where
 
 ⟦_⟧ₗ : {Γ : ctxt} {τ : ATy} {n : ℕ} → L Γ τ n → Environment Γ → fromATy τ 
 ⟦ var x ⟧ₗ env = lookup ATy env x
-⟦ lam l ⟧ₗ env = \x → ⟦ l ⟧ₗ (env ▻ ↦ x)
-⟦ f $ x ⟧ₗ env = ⟦ f ⟧ₗ env (⟦ x ⟧ₗ env)
+⟦ alet bnd scp ⟧ₗ env = ⟦ scp ⟧ₗ (env ▻ ↦ (⟦ bnd ⟧ₗ env))
 ⟦ op o ⟧ₗ env = ⟦ o ⟧ₒ env
 
 ⟦_⟧ₓ :  {Γ : ctxt} {τ : ATy} → Cluster Γ τ → Environment Γ → fromATy τ
@@ -141,8 +134,7 @@ data K : ctxt → ATy → Set where
 
 ⟦_⟧ₖ : {Γ : ctxt} {τ : ATy} → K Γ τ → Environment Γ → fromATy τ
 ⟦ var x ⟧ₖ env = lookup ATy env x
-⟦ lam k ⟧ₖ env = λ x → ⟦ k ⟧ₖ (env ▻ ↦ x)
-⟦ f $ x ⟧ₖ env = ⟦ f ⟧ₖ env (⟦ x ⟧ₖ env)
+⟦ alet bnd scp ⟧ₖ env = ⟦ scp ⟧ₖ (env ▻ ↦ (⟦ bnd ⟧ₖ env))
 ⟦ unit ⟧ₖ _ = tt
 ⟦ cluster c ⟧ₖ env = ⟦ c ⟧ₓ env
 
@@ -152,15 +144,10 @@ data K : ctxt → ATy → Set where
 -- utilities to analyze/traverse/build these ASTs
 --------------
 lookupOp : {Γ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → Fin n → Σ ctxt (Σ ATy ∘ Op)
-lookupOp (lam l) n = lookupOp l n
-lookupOp (_$_ {i = i} f x) n with splitAt i n
-... | inj₁ fin1 = lookupOp f fin1
-... | inj₂ fin2 = lookupOp x fin2
+lookupOp (alet {i = i} bnd scp) n with splitAt i n
+... | inj₁ m = lookupOp bnd m
+... | inj₂ m = lookupOp scp m
 lookupOp (op {τ = τ} {Γ = Γ} o) zero = Γ , τ , o
-
--- Γ contains Δ
--- Weakening : ctxt → ctxt → Set
--- Weakening Γ Δ = ∀ {τ} → τ ∈ Δ → τ ∈ Γ
 
 data Weakening : ctxt → ctxt → Set where
   wbase : Weakening [] []
@@ -206,8 +193,7 @@ weakenOp (Generate n f) w = Generate (weakenEOp n w) (weakenEOp f w)
 
 weakenL : {Γ Δ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → Weakening Γ Δ → L Δ τ n
 weakenL (var x) w = var (weakenIdx x w)
-weakenL (lam l) w = lam (weakenL l (wyes w))
-weakenL (f $ x) w = weakenL f w $ weakenL x w
+weakenL (alet bnd scp) w = alet (weakenL bnd w) (weakenL scp (wyes w))
 weakenL (op o) w = op (weakenOp o w)
 
 -- minimize the environment of an EOp, Op, or L to only those elements that it uses
@@ -226,12 +212,11 @@ strongestOp (Generate n f) with strongestEOp n | strongestEOp f
 
 strongestL : {Γ : ctxt} {n : ℕ} {τ : ATy} → L Γ τ n → Σ ctxt λ γ → L γ τ n × Weakening γ Γ
 strongestL (var {τ} ix) = τ ∷ [] , var (done refl ◅ ε) , ixw ix
-strongestL (lam l) with strongestL l
-... | τ ◅ Γ , l' , wyes w = Γ , lam l' , w
-... | Γ , l' , wno w = Γ , lam (weakenL l' (wno wid)) , w
-strongestL (f $ x) with strongestL f | strongestL x
-... | Γf , f' , wf | Γx , x' , wx with wboth wf wx
-... | Γ , wb , wl , wr = Γ , weakenL f' wl $ weakenL x' wr , wb
+strongestL (alet bnd scp) with strongestL bnd | strongestL scp
+strongestL (alet bnd scp) | Γb , b , wbnd | Γs , s , wyes ws with wboth wbnd ws
+strongestL (alet bnd scp) | Γb , b , wbnd | Γs , s , wyes ws | Γ , wb , wl , wr = Γ , alet (weakenL b wl) (weakenL s (wyes wr)) , wb
+strongestL (alet bnd scp) | Γb , b , wbnd | Γs , s , wno ws  with wboth wbnd ws
+strongestL (alet bnd scp) | Γb , b , wbnd | Γs , s , wno ws  | Γ , wb , wl , wr = Γ , alet (weakenL b wl) (weakenL s (wno  wr)) , wb
 strongestL (op o) with strongestOp o
 ... | Γ , o' , w = Γ , op o' , w
 
@@ -241,6 +226,8 @@ strongestL (op o) with strongestOp o
 -- Needs some form of proof that, given some Γ, they all have type Op Δ,
 -- where everything in Δ is either in Γ or the result of something earlier in this cluster
 
+vertical : {Γ : ctxt} {τ σ : ATy} → Cluster Γ τ → Cluster Γ (τ ≡> σ) → Cluster Γ σ
+vertical t s = fuse {!!} t s -- would need to match on tau and sigma
 
 --------------
 -- proofs
