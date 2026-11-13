@@ -1,5 +1,15 @@
 {
   "name": "Agda Proof Environment",
-  "image": "://microsoft.com",
+  "image": "ubuntu:24.04",
+   "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "installZsh": false,
+      "configureZshAsDefaultShell": false,
+      "username": "vscode",
+      "userUid": "1000",
+      "userGid": "1000"
+    }
+  },
+  "remoteUser": "vscode",
   "postCreateCommand": "sudo apt-get update && sudo apt-get install -y agda agda-stdlib"
 }
