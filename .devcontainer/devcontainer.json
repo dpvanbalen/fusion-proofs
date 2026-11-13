@@ -1,15 +1,16 @@
 {
   "name": "Agda Proof Environment",
-  "image": "ubuntu:24.04",
-   "features": {
-    "ghcr.io/devcontainers/features/common-utils:2": {
-      "installZsh": false,
-      "configureZshAsDefaultShell": false,
-      "username": "vscode",
-      "userUid": "1000",
-      "userGid": "1000"
-    }
+  "build": {
+    "dockerfile": "Dockerfile"
   },
-  "remoteUser": "vscode",
-  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y agda agda-stdlib"
+  "remoteUser": "ubuntu",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "banacorn.agda-mode",
+        "GitHub.copilot",
+        "GitHub.copilot-chat"
+      ]
+    }
+  }
 }
