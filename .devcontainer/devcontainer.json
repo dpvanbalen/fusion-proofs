@@ -1,0 +1,5 @@
+{
+  "name": "Agda Proof Environment",
+  "image": "://microsoft.com",
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y agda agda-stdlib"
+}
