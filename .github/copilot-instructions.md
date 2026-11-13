@@ -1,10 +1,15 @@
+# Context
+This project's goal is to prove that a particular array fusion pass can be implemented correctly (i.e. semantics preserving, and fusing exactly how the Solution demands). It does not prove the correctness of the (existing, not linked, Haskell-based) implementation.
+In the current status, the goal is just to fill all the holes, placing an unreasonable burden on the Solution oracle. Once that works, we'll iterate until the Solution oracle is as close as we can get it to the role of the ILP solver in the actual fusion transformation.
+
 # Agda Verification Rules
 
 You are working in an Agda repository. Follow this loop strictly for every task:
 
 1. **Edit:** Make small, incremental changes to the `.agda` files.
-2. **Verify:** Immediately run `agda --library-file=./libraries fusion.agda` in the terminal after every edit.
-3. **Iterate:** Read the exact compiler output. If there are type errors, fix them and run `agda` again.
-4. **Completion:** Do not stop or declare success until `agda` exits with code `0` and zero warnings.
+2. **Verify:** Immediately run `./typecheck` in the terminal after every edit.
+3. **Iterate:** Read the exact compiler output. If there are type errors, fix them and run `./typecheck` again.
+4. **Completion:** Do not declare success until `typecheck` exits with zero errors and zero warnings.
 5. You do not need to fix every hole, only those that the current task asks you to.
 6. Unless specifically instructed otherwise, don't change the language definitions (roughly all datatype definitions before the interpreters section).
+7. You are allowed to 'give up', with a message explaining what you got stuck on, and what the probable causes are, but only as a last resort. If you can identify a clear next step required to work on the current task, work on that step.
