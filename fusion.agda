@@ -396,49 +396,50 @@ lookupOp (alet {i = i} bnd scp) n with splitAt i n
 ... | inj₂ m = lookupOp scp m
 lookupOp (op {τ = τ} {Γ = Γ} o ixs) zero = Γ , τ , o
 
-data MergeIn {Γₗ Γᵣ : ctxt} :
-     {xs ys zs : List ATy'} →
-     AllIn Γₗ xs → AllIn Γᵣ ys → AllIn (Γₗ ◃◃ Γᵣ) zs → Set where
-  merge[] : MergeIn all[] all[] all[]
+data MergePlan (Γ : ctxt) :
+     List ATy' → List ATy' → List ATy' → Set where
+  plan[] : MergePlan Γ ε ε ε
 
-  mergeLeft :
-    ∀ {x xs ys zs}
-      {ix : x ∈ Γₗ}
-      {left : AllIn Γₗ xs}
-      {right : AllIn Γᵣ ys}
-      {whole : AllIn (Γₗ ◃◃ Γᵣ) zs} →
-    MergeIn left right whole →
-    MergeIn (all∷ ix left) right (all∷ (weakenIdx ix (wappend' .proj₁)) whole)
+  passOutput :
+    ∀ {x outputs envInputs inputs} →
+    MergePlan Γ outputs envInputs inputs →
+    MergePlan Γ (x ∷ outputs) envInputs inputs
 
-  mergeRight :
-    ∀ {y xs ys zs}
-      {iy : y ∈ Γᵣ}
-      {left : AllIn Γₗ xs}
-      {right : AllIn Γᵣ ys}
-      {whole : AllIn (Γₗ ◃◃ Γᵣ) zs} →
-    MergeIn left right whole →
-    MergeIn left (all∷ iy right) (all∷ (weakenIdx iy (wappend' .proj₂)) whole)
+  useOutput :
+    ∀ {x outputs envInputs inputs} →
+    MergePlan Γ outputs envInputs inputs →
+    MergePlan Γ (x ∷ outputs) envInputs (x ∷ inputs)
+
+  useEnvironment :
+    ∀ {x outputs envInputs inputs} →
+    x ∈ Γ →
+    MergePlan Γ outputs envInputs inputs →
+    MergePlan Γ outputs (x ∷ envInputs) (x ∷ inputs)
+
+mergePlanToFusion :
+  {Γ : ctxt} {outputs envInputs inputs rightOutputs : List ATy'} →
+  MergePlan Γ outputs envInputs inputs →
+  Fusion ε outputs inputs rightOutputs envInputs (outputs ◃◃ rightOutputs)
+mergePlanToFusion {rightOutputs = rightOutputs} plan[] =
+  rightOutsExact rightOutputs Base
+mergePlanToFusion (passOutput plan) = leftOut (mergePlanToFusion plan)
+mergePlanToFusion (useOutput plan) = Diagonal (mergePlanToFusion plan)
+mergePlanToFusion (useEnvironment _ plan) = rightIn (mergePlanToFusion plan)
 
 record SplitAllIn (clusterΓ prevOut : ctxt)
-                  (fromCluster fromPrev allIn : List ATy')
+                  (fromCluster routedInputs allIn : List ATy')
                   : Set where
   field
-    envInputs  : AllIn clusterΓ fromCluster
-    prevInputs : AllIn prevOut fromPrev
-    total : AllIn (clusterΓ ◃◃ prevOut) allIn
-    mergein : -- let wenv , wprev = wappend' in
-      MergeIn
-        envInputs -- (weakenAllIn envInputs wenv)
-        prevInputs -- (weakenAllIn prevInputs wprev)
-        total
+    routing : MergePlan clusterΓ prevOut fromCluster routedInputs
+    reorder : Permutation allIn routedInputs
 
 mergeInToFusion : {Γ γ ρ : ctxt} {τ σ : ATy} →
   SplitAllIn Γ (AOut τ) γ ρ (AIn σ) →
   Σ ctxt λ σ₁ → Permutation (AIn σ) σ₁ × Fusion (AIn τ) (AOut τ) σ₁ (AOut σ) (AIn τ ◃◃ γ) (AOut τ ◃◃ AOut σ)
-mergeInToFusion {τ = τ} {σ = ret σₒ}  record { envInputs = all[] ; prevInputs = all[] ; total = all[] ; mergein = merge[] } = ε , perm-empty , leftOutsExact (AOut τ) (rightOutsExact σₒ (leftInsExact (AIn τ) (Base)))
-mergeInToFusion {τ = τ} {σ = _ ≡> σₒ} record { envInputs = all[] ; prevInputs = all[] ; total = all[] ; mergein = merge[] } = ε , perm-empty , leftOutsExact (AOut τ) (rightOutsExact σₒ (leftInsExact (AIn τ) (Base)))
-mergeInToFusion {τ = τ} {σ = _ ≡> σₒ} record { envInputs = all∷ eix ei ; prevInputs = pi ; total = tot ; mergein = mergeLeft mi } = {!!}
-mergeInToFusion {τ = τ} {σ = _ ≡> σₒ} record { envInputs = ei ; prevInputs = all∷ pix pi ; total = tot ; mergein = mergeRight mi } = {!!}
+mergeInToFusion {γ = γ} {τ = τ} {σ = σ} split =
+  _ , SplitAllIn.reorder split ,
+  leftInsExact (AIn τ)
+    (mergePlanToFusion {rightOutputs = AOut σ} (SplitAllIn.routing split))
 
 consCluster : {Γ γ ρ : ctxt} {τ σ : ATy} → Cluster Γ τ → Op Γ σ → SplitAllIn Γ (AOut τ) γ ρ (AIn σ) → Cluster Γ ((AIn τ ◃◃ γ) ≡> (AOut τ ◃◃ AOut σ))
 consCluster {_} {_} {_} {τ} {σ} c o split with mergeInToFusion {_} {_} {_} {τ} {σ} split
@@ -480,7 +481,7 @@ record Solution {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) : Set whe
     m : ℕ -- number of clusters
     clusterOf : Fin n → Fin m -- which cluster each op belongs to
     gamma : Fin m → ctxt -- the environment of each cluster
-    -- split the allIn of each op into indexes into the environment and indexes into the outputs of earlier ops in the same cluster
+    -- Route each input from the environment or a distinct earlier output in the cluster.
     splitAllIn : (ix : Fin n) → Σ (List ATy') λ α → Σ (List ATy') λ β →
       SplitAllIn
         (gamma (clusterOf ix))
