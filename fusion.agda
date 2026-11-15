@@ -14,3 +14,4 @@
 --   ilp paper/clustering/problem.tex          clustering requirements
 
 open import Fusion.Example
+open import Fusion.Sound

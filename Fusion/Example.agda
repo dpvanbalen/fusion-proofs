@@ -1,30 +1,16 @@
 module Fusion.Example where
 
-open import Agda.Builtin.Sigma
-open import Data.Bool
-open import Data.Fin
-open import Data.List using (filter; allFin; _++_)
-import      Data.List.NonEmpty
-open import Data.Nat
-open import Data.Product using (_×_; proj₁; proj₂)
-open import Data.Star.Decoration
-open import Data.Star.Environment
-open import Data.Star.List
-open import Data.Star.Pointer using (step; done; result)
-open import Data.Sum using (_⊎_; inj₁; inj₂)
-open import Data.Unit
-open import Function.Base using (_∘_)
-open import Level
-open import Relation.Binary.Construct.Closure.ReflexiveTransitive
-open import Relation.Binary.PropositionalEquality
-open import Relation.Nullary.Decidable using (no; yes; does; _×?_; Dec)
+open import Data.Fin using (Fin; zero; suc)
+open import Data.Star.List using ([]; _∷_)
+open import Data.Star.Pointer using (step; done)
+open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import Fusion.Utils
 open import Fusion.Language
 open import Fusion.Internal
 open import Fusion.Analyze
 open import Fusion.Optimize
-open import Fusion.Sound
 
 -- examples
 -----------

@@ -1,23 +1,12 @@
 module Fusion.Utils where
 
-open import Agda.Builtin.Sigma
-open import Data.Bool
-open import Data.Fin
-open import Data.List using (filter; allFin; _++_)
-import      Data.List.NonEmpty
-open import Data.Nat
-open import Data.Product using (_×_; proj₁; proj₂)
-open import Data.Star.Decoration
-open import Data.Star.Environment
-open import Data.Star.List
-open import Data.Star.Pointer using (step; done; result)
-open import Data.Sum using (_⊎_; inj₁; inj₂)
-open import Data.Unit
-open import Function.Base using (_∘_)
-open import Level
+import Data.List
+open import Data.Star.Decoration using (_◅◅◅_)
+open import Data.Star.List using (List)
+open import Level using (Level)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive
-open import Relation.Binary.PropositionalEquality
-open import Relation.Nullary.Decidable using (no; yes; does; _×?_; Dec)
+  using (Star; ε; _◅_; _◅◅_)
+open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl)
 
 
 _◃_ : ∀ {A : Set} {i j k : A} {T : A → A → Set} (x : T i j) (xs : Star T j k) → Star T i k
