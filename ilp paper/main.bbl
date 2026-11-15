@@ -1,0 +1,350 @@
+%%% -*-BibTeX-*-
+%%% Do NOT edit. File created by BibTeX with style
+%%% ACM-Reference-Format-Journals [18-Jan-2012].
+
+\begin{thebibliography}{37}
+
+%%% ====================================================================
+%%% NOTE TO THE USER: you can override these defaults by providing
+%%% customized versions of any of these macros before the \bibliography
+%%% command.  Each of them MUST provide its own final punctuation,
+%%% except for \shownote{} and \showURL{}.  The latter two
+%%% do not use final punctuation, in order to avoid confusing it with
+%%% the Web address.
+%%%
+%%% To suppress output of a particular field, define its macro to expand
+%%% to an empty string, or better, \unskip, like this:
+%%%
+%%% \newcommand{\showURL}[1]{\unskip}   % LaTeX syntax
+%%%
+%%% \def \showURL #1{\unskip}           % plain TeX syntax
+%%%
+%%% ====================================================================
+
+\ifx \showCODEN    \undefined \def \showCODEN     #1{\unskip}     \fi
+\ifx \showISBNx    \undefined \def \showISBNx     #1{\unskip}     \fi
+\ifx \showISBNxiii \undefined \def \showISBNxiii  #1{\unskip}     \fi
+\ifx \showISSN     \undefined \def \showISSN      #1{\unskip}     \fi
+\ifx \showLCCN     \undefined \def \showLCCN      #1{\unskip}     \fi
+\ifx \shownote     \undefined \def \shownote      #1{#1}          \fi
+\ifx \showarticletitle \undefined \def \showarticletitle #1{#1}   \fi
+\ifx \showURL      \undefined \def \showURL       {\relax}        \fi
+% The following commands are used for tagged output and should be
+% invisible to TeX
+\providecommand\bibfield[2]{#2}
+\providecommand\bibinfo[2]{#2}
+\providecommand\natexlab[1]{#1}
+\providecommand\showeprint[2][]{arXiv:#2}
+
+\bibitem[Bailey et~al\mbox{.}(2010)]%
+        {nasparallel}
+\bibfield{author}{\bibinfo{person}{David Bailey}, \bibinfo{person}{Eric Barszcz}, \bibinfo{person}{John Barton}, \bibinfo{person}{David Browning}, \bibinfo{person}{Russell Carter}, \bibinfo{person}{Leo Dagum}, \bibinfo{person}{Rod Fatoohi}, \bibinfo{person}{Samuel Fineberg}, \bibinfo{person}{Paul Frederickson}, \bibinfo{person}{Thomas Lasinski}, {et~al\mbox{.}}} \bibinfo{year}{2010}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{The NAS Parallel Benchmarks,"}}.
+\newblock \bibinfo{type}{{T}echnical {R}eport}. \bibinfo{institution}{Technical Report RNR-94-007, NASA Ames Research Center,(March 1994)}.
+\newblock
+\href{https://doi.org/10.1177/109434209100500306}{doi:\nolinkurl{10.1177/109434209100500306}}
+
+
+\bibitem[Benabderrahmane et~al\mbox{.}(2010)]%
+        {polyhedralapplicable}
+\bibfield{author}{\bibinfo{person}{Mohamed-Walid Benabderrahmane}, \bibinfo{person}{Louis-No{\"e}l Pouchet}, \bibinfo{person}{Albert Cohen}, {and} \bibinfo{person}{C{\'e}dric Bastoul}.} \bibinfo{year}{2010}\natexlab{}.
+\newblock \showarticletitle{The polyhedral model is more widely applicable than you think}. In \bibinfo{booktitle}{\emph{Compiler Construction: 19th International Conference, CC 2010, Held as Part of the Joint European Conferences on Theory and Practice of Software, ETAPS 2010, Paphos, Cyprus, March 20-28, 2010. Proceedings 19}}. Springer, \bibinfo{pages}{283--303}.
+\newblock
+\href{https://doi.org/10.1007/978-3-642-11970-5_16}{doi:\nolinkurl{10.1007/978-3-642-11970-5_16}}
+
+
+\bibitem[Bergstrom and Reppy(2012)]%
+        {gpunesl}
+\bibfield{author}{\bibinfo{person}{Lars Bergstrom} {and} \bibinfo{person}{John Reppy}.} \bibinfo{year}{2012}\natexlab{}.
+\newblock \showarticletitle{Nested Data-Parallelism on the GPU}.
+\newblock \bibinfo{journal}{\emph{ACM SIGPLAN Notices}}  \bibinfo{volume}{47} (\bibinfo{date}{10} \bibinfo{year}{2012}).
+\newblock
+\href{https://doi.org/10.1145/2364527.2364563}{doi:\nolinkurl{10.1145/2364527.2364563}}
+
+
+\bibitem[Bird(1980)]%
+        {Bird80:Tabulation}
+\bibfield{author}{\bibinfo{person}{Richard~S. Bird}.} \bibinfo{year}{1980}\natexlab{}.
+\newblock \showarticletitle{Tabulation Techniques for Recursive Programs}.
+\newblock \bibinfo{journal}{\emph{Comput. Surveys}} \bibinfo{volume}{12}, \bibinfo{number}{4} (\bibinfo{date}{dec} \bibinfo{year}{1980}), \bibinfo{pages}{403--417}.
+\newblock
+\href{https://doi.org/10.1145/356827.356831}{doi:\nolinkurl{10.1145/356827.356831}}
+
+
+\bibitem[Bixby et~al\mbox{.}(2010)]%
+        {gurobi}
+\bibfield{author}{\bibinfo{person}{R Bixby}, \bibinfo{person}{Zonghao Gu}, {and} \bibinfo{person}{E Rothberg}.} \bibinfo{year}{2010}\natexlab{}.
+\newblock \bibinfo{title}{Gurobi optimization}.
+\newblock
+
+
+\bibitem[Catanzaro et~al\mbox{.}(2011)]%
+        {copperhead}
+\bibfield{author}{\bibinfo{person}{Bryan Catanzaro}, \bibinfo{person}{Michael Garland}, {and} \bibinfo{person}{Kurt Keutzer}.} \bibinfo{year}{2011}\natexlab{}.
+\newblock \showarticletitle{Copperhead: Compiling an Embedded Data Parallel Language}.
+\newblock \bibinfo{journal}{\emph{ACM SIGPLAN Notices}}  \bibinfo{volume}{46}, \bibinfo{pages}{47--56}.
+\newblock
+\href{https://doi.org/10.1145/1941553.1941562}{doi:\nolinkurl{10.1145/1941553.1941562}}
+
+
+\bibitem[Chakravarty et~al\mbox{.}(2011)]%
+        {multicore}
+\bibfield{author}{\bibinfo{person}{Manuel M.~T. Chakravarty}, \bibinfo{person}{Gabriele Keller}, \bibinfo{person}{Sean Lee}, \bibinfo{person}{Trevor~L. McDonell}, {and} \bibinfo{person}{Vinod Grover}.} \bibinfo{year}{2011}\natexlab{}.
+\newblock \showarticletitle{{Accelerating Haskell array codes with multicore GPUs}}. In \bibinfo{booktitle}{\emph{DAMP '11: The 6th workshop on Declarative Aspects of Multicore Programming}}. \bibinfo{publisher}{ACM}.
+\newblock
+\href{https://doi.org/10.1145/1926354.1926358}{doi:\nolinkurl{10.1145/1926354.1926358}}
+
+
+\bibitem[Chin and Hu(2002)]%
+        {tuplingChin}
+\bibfield{author}{\bibinfo{person}{Wei-Ngan Chin} {and} \bibinfo{person}{Zhenjiang Hu}.} \bibinfo{year}{2002}\natexlab{}.
+\newblock \showarticletitle{Towards a Modular Program Derivation via Fusion and Tupling}. In \bibinfo{booktitle}{\emph{Generative Programming and Component Engineering}}, \bibfield{editor}{\bibinfo{person}{Don Batory}, \bibinfo{person}{Charles Consel}, {and} \bibinfo{person}{Walid Taha}} (Eds.). \bibinfo{publisher}{Springer Berlin Heidelberg}, \bibinfo{address}{Berlin, Heidelberg}, \bibinfo{pages}{140--155}.
+\newblock
+\showISBNx{978-3-540-45821-0}
+\href{https://doi.org/10.1007/3-540-45821-2_9}{doi:\nolinkurl{10.1007/3-540-45821-2_9}}
+
+
+\bibitem[Collins et~al\mbox{.}(2014)]%
+        {Collins2014NOVAAF}
+\bibfield{author}{\bibinfo{person}{Alexander Collins}, \bibinfo{person}{Dominik Grewe}, \bibinfo{person}{Vinod Grover}, \bibinfo{person}{Sean Lee}, {and} \bibinfo{person}{Adriana Susnea}.} \bibinfo{year}{2014}\natexlab{}.
+\newblock \showarticletitle{NOVA: A Functional Language for Data Parallelism}.
+\newblock \bibinfo{journal}{\emph{Proceedings of ACM SIGPLAN International Workshop on Libraries, Languages, and Compilers for Array Programming}} (\bibinfo{year}{2014}).
+\newblock
+\urldef\tempurl%
+\url{https://api.semanticscholar.org/CorpusID:6748967}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Coutts(2011)]%
+        {stream}
+\bibfield{author}{\bibinfo{person}{Duncan Coutts}.} \bibinfo{year}{2011}\natexlab{}.
+\newblock \emph{\bibinfo{title}{Stream Fusion : Practical shortcut fusion for coinductive sequence types}}.
+\newblock \bibinfo{thesistype}{Ph.\,D. Dissertation}. \bibinfo{school}{University of Oxford, UK}.
+\newblock
+\newblock
+\shownote{British Library, EThOS}.
+
+
+\bibitem[Dao et~al\mbox{.}(2022)]%
+        {flashattention}
+\bibfield{author}{\bibinfo{person}{Tri Dao}, \bibinfo{person}{Dan Fu}, \bibinfo{person}{Stefano Ermon}, \bibinfo{person}{Atri Rudra}, {and} \bibinfo{person}{Christopher R{\'e}}.} \bibinfo{year}{2022}\natexlab{}.
+\newblock \showarticletitle{Flashattention: Fast and memory-efficient exact attention with io-awareness}.
+\newblock \bibinfo{journal}{\emph{Advances in Neural Information Processing Systems}}  \bibinfo{volume}{35} (\bibinfo{year}{2022}), \bibinfo{pages}{16344--16359}.
+\newblock
+
+
+\bibitem[Darte(1999)]%
+        {complexityfusion}
+\bibfield{author}{\bibinfo{person}{Alain Darte}.} \bibinfo{year}{1999}\natexlab{}.
+\newblock \showarticletitle{On the complexity of loop fusion}. In \bibinfo{booktitle}{\emph{1999 International Conference on Parallel Architectures and Compilation Techniques (Cat. No. PR00425)}}. IEEE, \bibinfo{pages}{149--157}.
+\newblock
+\href{https://doi.org/10.1109/PACT.1999.807510}{doi:\nolinkurl{10.1109/PACT.1999.807510}}
+
+
+\bibitem[Darte and Huard(2002)]%
+        {darte2002new}
+\bibfield{author}{\bibinfo{person}{Alain Darte} {and} \bibinfo{person}{Guillaume Huard}.} \bibinfo{year}{2002}\natexlab{}.
+\newblock \showarticletitle{New results on array contraction [memory optimization]}. In \bibinfo{booktitle}{\emph{Proceedings IEEE International Conference on Application-Specific Systems, Architectures, and Processors}}. IEEE, \bibinfo{pages}{359--370}.
+\newblock
+\href{https://doi.org/10.1109/ASAP.2002.1030735}{doi:\nolinkurl{10.1109/ASAP.2002.1030735}}
+
+
+\bibitem[de~Wolff et~al\mbox{.}(2024)]%
+        {wolff2024zero}
+\bibfield{author}{\bibinfo{person}{Ivo~Gabe de Wolff}, \bibinfo{person}{David~P van Balen}, \bibinfo{person}{Gabriele~K Keller}, {and} \bibinfo{person}{Trevor~L McDonell}.} \bibinfo{year}{2024}\natexlab{}.
+\newblock \showarticletitle{Zero-Overhead Parallel Scans for Multi-Core CPUs}. In \bibinfo{booktitle}{\emph{Proceedings of the 15th International Workshop on Programming Models and Applications for Multicores and Manycores}}. \bibinfo{pages}{52--61}.
+\newblock
+\href{https://doi.org/10.1145/3649169.3649248}{doi:\nolinkurl{10.1145/3649169.3649248}}
+
+
+\bibitem[Forrest et~al\mbox{.}(2022)]%
+        {cbc2-10-7}
+\bibfield{author}{\bibinfo{person}{John Forrest}, \bibinfo{person}{Ted Ralphs}, \bibinfo{person}{Haroldo~Gambini Santos}, \bibinfo{person}{Stefan Vigerske}, \bibinfo{person}{Lou Hafer}, \bibinfo{person}{John Forrest}, \bibinfo{person}{Bjarni Kristjansson}, \bibinfo{person}{jpfasano}, \bibinfo{person}{EdwinStraver}, \bibinfo{person}{Miles Lubin}, \bibinfo{person}{rlougee}, \bibinfo{person}{jpgoncal1}, \bibinfo{person}{Jan-Willem}, \bibinfo{person}{h-i gassmann}, \bibinfo{person}{Samuel Brito}, \bibinfo{person}{Cristina}, \bibinfo{person}{Matthew Saltzman}, \bibinfo{person}{tosttost}, \bibinfo{person}{Fumiaki MATSUSHIMA}, {and} \bibinfo{person}{to st}.} \bibinfo{year}{2022}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{coin-or/Cbc: Release releases/2.10.7}}.
+\newblock
+\href{https://doi.org/10.5281/zenodo.5904374}{doi:\nolinkurl{10.5281/zenodo.5904374}}
+
+
+\bibitem[Gill et~al\mbox{.}(1993)]%
+        {foldrbuild}
+\bibfield{author}{\bibinfo{person}{Andrew Gill}, \bibinfo{person}{John Launchbury}, {and} \bibinfo{person}{Simon~L Peyton~Jones}.} \bibinfo{year}{1993}\natexlab{}.
+\newblock \showarticletitle{A short cut to deforestation}. In \bibinfo{booktitle}{\emph{Proceedings of the conference on Functional programming languages and computer architecture}}. \bibinfo{pages}{223--232}.
+\newblock
+
+
+\bibitem[Goldberg and Paige(1984)]%
+        {streamprocessing}
+\bibfield{author}{\bibinfo{person}{Allen Goldberg} {and} \bibinfo{person}{Robert Paige}.} \bibinfo{year}{1984}\natexlab{}.
+\newblock \showarticletitle{Stream Processing}. In \bibinfo{booktitle}{\emph{Proceedings of the 1984 ACM Symposium on LISP and Functional Programming}} (Austin, Texas, USA) \emph{(\bibinfo{series}{LFP '84})}. \bibinfo{publisher}{ACM}, \bibinfo{address}{New York, NY, USA}, \bibinfo{pages}{53--62}.
+\newblock
+\showISBNx{0-89791-142-3}
+\href{https://doi.org/10.1145/800055.802021}{doi:\nolinkurl{10.1145/800055.802021}}
+
+
+\bibitem[Grosser et~al\mbox{.}(2012)]%
+        {grosser2012polly}
+\bibfield{author}{\bibinfo{person}{Tobias Grosser}, \bibinfo{person}{Armin Groesslinger}, {and} \bibinfo{person}{Christian Lengauer}.} \bibinfo{year}{2012}\natexlab{}.
+\newblock \showarticletitle{Polly—performing polyhedral optimizations on a low-level intermediate representation}.
+\newblock \bibinfo{journal}{\emph{Parallel Processing Letters}} \bibinfo{volume}{22}, \bibinfo{number}{04} (\bibinfo{year}{2012}), \bibinfo{pages}{1250010}.
+\newblock
+\href{https://doi.org/10.1142/S0129626412500107}{doi:\nolinkurl{10.1142/S0129626412500107}}
+
+
+\bibitem[Harper(2013)]%
+        {theorypracticeshortcut}
+\bibfield{author}{\bibinfo{person}{Thomas Harper}.} \bibinfo{year}{2013}\natexlab{}.
+\newblock \emph{\bibinfo{title}{Theory and practice of shortcut fusion}}.
+\newblock \bibinfo{thesistype}{Ph.\,D. Dissertation}. \bibinfo{school}{University of Oxford}.
+\newblock
+
+
+\bibitem[Henriksen and Oancea(2013)]%
+        {graphred}
+\bibfield{author}{\bibinfo{person}{Troels Henriksen} {and} \bibinfo{person}{Cosmin~Eugen Oancea}.} \bibinfo{year}{2013}\natexlab{}.
+\newblock \showarticletitle{A T2 graph-reduction approach to fusion}. In \bibinfo{booktitle}{\emph{FHPC@ ICFP}}. Citeseer, \bibinfo{pages}{47--58}.
+\newblock
+\href{https://doi.org/10.1145/2502323.2502328}{doi:\nolinkurl{10.1145/2502323.2502328}}
+
+
+\bibitem[Henriksen et~al\mbox{.}(2017)]%
+        {futhark}
+\bibfield{author}{\bibinfo{person}{Troels Henriksen}, \bibinfo{person}{Niels~GW Serup}, \bibinfo{person}{Martin Elsman}, \bibinfo{person}{Fritz Henglein}, {and} \bibinfo{person}{Cosmin~E Oancea}.} \bibinfo{year}{2017}\natexlab{}.
+\newblock \showarticletitle{Futhark: purely functional GPU-programming with nested parallelism and in-place array updates}. In \bibinfo{booktitle}{\emph{ACM SIGPLAN Notices}}, Vol.~\bibinfo{volume}{52}. ACM, \bibinfo{pages}{556--571}.
+\newblock
+\href{https://doi.org/10.1145/3062341.3062354}{doi:\nolinkurl{10.1145/3062341.3062354}}
+
+
+\bibitem[Karlin(2012)]%
+        {lulesh}
+\bibfield{author}{\bibinfo{person}{Ian Karlin}.} \bibinfo{year}{2012}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{Lulesh programming model and performance ports overview}}.
+\newblock \bibinfo{type}{{T}echnical {R}eport}. \bibinfo{institution}{Lawrence Livermore National Lab.(LLNL), Livermore, CA (United States)}.
+\newblock
+
+
+\bibitem[Keller et~al\mbox{.}(2010)]%
+        {delayed}
+\bibfield{author}{\bibinfo{person}{Gabriele Keller}, \bibinfo{person}{Manuel~MT Chakravarty}, \bibinfo{person}{Roman Leshchinskiy}, \bibinfo{person}{Simon Peyton~Jones}, {and} \bibinfo{person}{Ben Lippmeier}.} \bibinfo{year}{2010}\natexlab{}.
+\newblock \showarticletitle{Regular, shape-polymorphic, parallel arrays in Haskell}.
+\newblock \bibinfo{journal}{\emph{ACM Sigplan Notices}} \bibinfo{volume}{45}, \bibinfo{number}{9} (\bibinfo{year}{2010}), \bibinfo{pages}{261--272}.
+\newblock
+\href{https://doi.org/10.1145/1932681.1863582}{doi:\nolinkurl{10.1145/1932681.1863582}}
+
+
+\bibitem[Kennedy and McKinley(1993)]%
+        {maximizingparallelism}
+\bibfield{author}{\bibinfo{person}{Ken Kennedy} {and} \bibinfo{person}{Kathryn~S McKinley}.} \bibinfo{year}{1993}\natexlab{}.
+\newblock \showarticletitle{Maximizing loop parallelism and improving data locality via loop fusion and distribution}. In \bibinfo{booktitle}{\emph{International Workshop on Languages and Compilers for Parallel Computing}}. Springer, \bibinfo{pages}{301--320}.
+\newblock
+\href{https://doi.org/10.1007/3-540-57659-2_18}{doi:\nolinkurl{10.1007/3-540-57659-2_18}}
+
+
+\bibitem[Kennedy and McKinley(1994)]%
+        {typedfusion}
+\bibfield{author}{\bibinfo{person}{Ken Kennedy} {and} \bibinfo{person}{Kathryn~S McKinley}.} \bibinfo{year}{1994}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{Typed fusion with applications to parallel and sequential code generation}}.
+\newblock \bibinfo{type}{{T}echnical {R}eport}.
+\newblock
+
+
+\bibitem[Kristensen et~al\mbox{.}(2016)]%
+        {graphpartit}
+\bibfield{author}{\bibinfo{person}{Mads~RB Kristensen}, \bibinfo{person}{Simon~AF Lund}, \bibinfo{person}{Troels Blum}, {and} \bibinfo{person}{James Avery}.} \bibinfo{year}{2016}\natexlab{}.
+\newblock \showarticletitle{Fusion of parallel array operations}. In \bibinfo{booktitle}{\emph{2016 International Conference on Parallel Architecture and Compilation Techniques (PACT)}}. IEEE, \bibinfo{pages}{71--85}.
+\newblock
+\href{https://doi.org/10.1145/2967938.2967945}{doi:\nolinkurl{10.1145/2967938.2967945}}
+
+
+\bibitem[Matsuzaki and Emoto(2009)]%
+        {parallelskeletons}
+\bibfield{author}{\bibinfo{person}{Kiminori Matsuzaki} {and} \bibinfo{person}{Kento Emoto}.} \bibinfo{year}{2009}\natexlab{}.
+\newblock \showarticletitle{Implementing fusion-equipped parallel skeletons by expression templates}. In \bibinfo{booktitle}{\emph{International Symposium on Implementation and Application of Functional Languages}}. Springer, \bibinfo{pages}{72--89}.
+\newblock
+\href{https://doi.org/10.1007/978-3-642-16478-1_5}{doi:\nolinkurl{10.1007/978-3-642-16478-1_5}}
+
+
+\bibitem[Matsuzaki et~al\mbox{.}(2004)]%
+        {skelfusion}
+\bibfield{author}{\bibinfo{person}{Kiminori Matsuzaki}, \bibinfo{person}{Kazuhiko Kakehi}, \bibinfo{person}{Hideya Iwasaki}, \bibinfo{person}{Zhenjiang Hu}, {and} \bibinfo{person}{Yoshiki Akashi}.} \bibinfo{year}{2004}\natexlab{}.
+\newblock \showarticletitle{A Fusion-Embedded Skeleton Library}. \bibinfo{pages}{644--653}.
+\newblock
+\showISBNx{978-3-540-22924-7}
+\href{https://doi.org/10.1007/978-3-540-27866-5_85}{doi:\nolinkurl{10.1007/978-3-540-27866-5_85}}
+
+
+\bibitem[Megiddo and Sarkar(1997)]%
+        {ILP}
+\bibfield{author}{\bibinfo{person}{Nimrod Megiddo} {and} \bibinfo{person}{Vivek Sarkar}.} \bibinfo{year}{1997}\natexlab{}.
+\newblock \showarticletitle{Optimal weighted loop fusion for parallel programs}. In \bibinfo{booktitle}{\emph{SPAA}}, Vol.~\bibinfo{volume}{97}. Citeseer, \bibinfo{pages}{282--291}.
+\newblock
+\href{https://doi.org/10.1145/258492.258520}{doi:\nolinkurl{10.1145/258492.258520}}
+
+
+\bibitem[Merrill and Garland(2016)]%
+        {Merrill2016SinglepassPP}
+\bibfield{author}{\bibinfo{person}{Duane Merrill} {and} \bibinfo{person}{Michael Garland}.} \bibinfo{year}{2016}\natexlab{}.
+\newblock \showarticletitle{Single-pass Parallel Prefix Scan with Decoupled Lookback}.
+\newblock
+
+
+\bibitem[Robinson et~al\mbox{.}(2014)]%
+        {amosILP}
+\bibfield{author}{\bibinfo{person}{Amos Robinson}, \bibinfo{person}{Ben Lippmeier}, {and} \bibinfo{person}{Gabriele Keller}.} \bibinfo{year}{2014}\natexlab{}.
+\newblock \showarticletitle{Fusing filters with integer linear programming}. In \bibinfo{booktitle}{\emph{Proceedings of the 3rd ACM SIGPLAN workshop on Functional high-performance computing}}. ACM, \bibinfo{pages}{53--62}.
+\newblock
+\href{https://doi.org/10.1145/2636228.2636235}{doi:\nolinkurl{10.1145/2636228.2636235}}
+
+
+\bibitem[Sengupta et~al\mbox{.}(2008)]%
+        {EfficientParallelScanAlgorithmsForGPUs}
+\bibfield{author}{\bibinfo{person}{Shubhabrata Sengupta}, \bibinfo{person}{Mark Harris}, \bibinfo{person}{Michael Garland}, {et~al\mbox{.}}} \bibinfo{year}{2008}\natexlab{}.
+\newblock \showarticletitle{Efficient parallel scan algorithms for {GPUs}}.
+\newblock \bibinfo{journal}{\emph{NVIDIA, Santa Clara, CA, Tech. Rep. NVR-2008-003}} \bibinfo{volume}{1}, \bibinfo{number}{1} (\bibinfo{year}{2008}), \bibinfo{pages}{1--17}.
+\newblock
+
+
+\bibitem[Sengupta et~al\mbox{.}(2007)]%
+        {sengupta2007scan}
+\bibfield{author}{\bibinfo{person}{Shubhabrata Sengupta}, \bibinfo{person}{Mark Harris}, \bibinfo{person}{Yao Zhang}, {and} \bibinfo{person}{John~D Owens}.} \bibinfo{year}{2007}\natexlab{}.
+\newblock \showarticletitle{Scan primitives for {GPU} computing}.
+\newblock \bibinfo{journal}{\emph{SIGGRAPH/Eurographics Workshop on Graphics Hardware}} (\bibinfo{year}{2007}).
+\newblock
+\href{https://doi.org/10.2312/EGGH/EGGH07/097-106}{doi:\nolinkurl{10.2312/EGGH/EGGH07/097-106}}
+
+
+\bibitem[{\v{S}}inkarovs and Scholz(2022)]%
+        {vsinkarovs2022parallel}
+\bibfield{author}{\bibinfo{person}{Artjoms {\v{S}}inkarovs} {and} \bibinfo{person}{Sven-Bodo Scholz}.} \bibinfo{year}{2022}\natexlab{}.
+\newblock \showarticletitle{Parallel scan as a multidimensional array problem}. In \bibinfo{booktitle}{\emph{Proceedings of the 8th ACM SIGPLAN International Workshop on Libraries, Languages and Compilers for Array Programming}}. \bibinfo{pages}{1--11}.
+\newblock
+\href{https://doi.org/10.1145/3520306.3534500}{doi:\nolinkurl{10.1145/3520306.3534500}}
+
+
+\bibitem[Steuwer et~al\mbox{.}(2015)]%
+        {dubach}
+\bibfield{author}{\bibinfo{person}{Michel Steuwer}, \bibinfo{person}{Christian Fensch}, \bibinfo{person}{Sam Lindley}, {and} \bibinfo{person}{Christophe Dubach}.} \bibinfo{year}{2015}\natexlab{}.
+\newblock \showarticletitle{Generating Performance Portable Code using Rewrite Rules: From High-Level Functional Expressions to High-Performance OpenCL Code}. In \bibinfo{booktitle}{\emph{Proceedings of the 20th ACM SIGPLAN International Conference on Functional Programming}} \emph{(\bibinfo{series}{ACM SIGPLAN Notices}, \bibinfo{number}{9})}. \bibinfo{publisher}{ACM}, \bibinfo{pages}{205--217}.
+\newblock
+\href{https://doi.org/10.1145/2784731.2784754}{doi:\nolinkurl{10.1145/2784731.2784754}}
+\newblock
+\shownote{20th ACM SIGPLAN International Conference on Functional Programming, ICFP 2015 ; Conference date: 31-08-2015 Through 02-09-2015}.
+
+
+\bibitem[Svenningsson(2002)]%
+        {unbuildunfoldr}
+\bibfield{author}{\bibinfo{person}{Josef Svenningsson}.} \bibinfo{year}{2002}\natexlab{}.
+\newblock \showarticletitle{Shortcut fusion for accumulating parameters \& zip-like functions}.
+\newblock \bibinfo{journal}{\emph{ACM SIGPLAN Notices}} \bibinfo{volume}{37}, \bibinfo{number}{9} (\bibinfo{year}{2002}), \bibinfo{pages}{124--132}.
+\newblock
+\href{https://doi.org/10.1145/583852.581491}{doi:\nolinkurl{10.1145/583852.581491}}
+
+
+\bibitem[Vrieswijk(2023)]%
+        {comparingsolvers}
+\bibfield{author}{\bibinfo{person}{M Vrieswijk}.} \bibinfo{year}{2023}\natexlab{}.
+\newblock \bibinfo{title}{Comparing Solvers : Piecewise Linear- \& Logarithmic Approximations}.
+\newblock
+
+
+\end{thebibliography}

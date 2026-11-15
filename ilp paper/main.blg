@@ -1,0 +1,98 @@
+This is BibTeX, Version 0.99e (TeX Live 2026/Arch Linux)
+Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
+The top-level auxiliary file: main.aux
+The style file: ACM-Reference-Format.bst
+Reallocated singl_function (elt_size=8) to 100 items from 50.
+Reallocated singl_function (elt_size=8) to 100 items from 50.
+Reallocated wiz_functions (elt_size=8) to 6000 items from 3000.
+Database file #1: Bibl.bib
+Reallocated singl_function (elt_size=8) to 100 items from 50.
+Reallocated wiz_functions (elt_size=8) to 9000 items from 6000.
+Reallocated glb_str_ptr (elt_size=8) to 20 items from 10.
+Reallocated global_strs (elt_size=200001) to 20 items from 10.
+Reallocated glb_str_end (elt_size=8) to 20 items from 10.
+Reallocated singl_function (elt_size=8) to 100 items from 50.
+Warning--empty publisher in polyhedralapplicable
+Warning--empty address in polyhedralapplicable
+Warning--empty booktitle in copperhead
+Warning--empty address in multicore
+Warning--page numbers missing in both pages and numpages fields in multicore
+Warning--no number and no volume in Collins2014NOVAAF
+Warning--page numbers missing in both pages and numpages fields in Collins2014NOVAAF
+Warning--empty publisher in complexityfusion
+Warning--empty address in complexityfusion
+Warning--empty publisher in darte2002new
+Warning--empty address in darte2002new
+Warning--empty publisher in wolff2024zero
+Warning--empty address in wolff2024zero
+Warning--empty publisher in foldrbuild
+Warning--empty address in foldrbuild
+Warning--empty publisher in graphred
+Warning--empty address in graphred
+Warning--empty publisher in futhark
+Warning--empty address in futhark
+Warning--empty publisher in maximizingparallelism
+Warning--empty address in maximizingparallelism
+Warning--empty institution in typedfusion
+Warning--empty publisher in graphpartit
+Warning--empty address in graphpartit
+Warning--empty publisher in parallelskeletons
+Warning--empty address in parallelskeletons
+Warning--empty booktitle in skelfusion
+Warning--empty publisher in skelfusion
+Warning--empty address in skelfusion
+Warning--empty publisher in ILP
+Warning--empty address in ILP
+Warning--empty booktitle in Merrill2016SinglepassPP
+Warning--empty publisher in Merrill2016SinglepassPP
+Warning--empty address in Merrill2016SinglepassPP
+Warning--page numbers missing in both pages and numpages fields in Merrill2016SinglepassPP
+Warning--empty publisher in amosILP
+Warning--empty address in amosILP
+Warning--no number and no volume in sengupta2007scan
+Warning--page numbers missing in both pages and numpages fields in sengupta2007scan
+Warning--empty publisher in vsinkarovs2022parallel
+Warning--empty address in vsinkarovs2022parallel
+Warning--empty address in dubach
+You've used 37 entries,
+            6273 wiz_defined-function locations,
+            1766 strings with 26263 characters,
+and the built_in function-call counts, 42277 in all, are:
+= -- 5149
+> -- 1404
+< -- 0
++ -- 481
+- -- 506
+* -- 3024
+:= -- 4129
+add.period$ -- 187
+call.type$ -- 37
+change.case$ -- 278
+chr.to.int$ -- 37
+cite$ -- 79
+duplicate$ -- 3803
+empty$ -- 2647
+format.name$ -- 626
+if$ -- 10115
+int.to.chr$ -- 2
+int.to.str$ -- 1
+missing$ -- 136
+newline$ -- 350
+num.names$ -- 261
+pop$ -- 1508
+preamble$ -- 1
+purify$ -- 571
+quote$ -- 0
+skip$ -- 1454
+stack$ -- 0
+substring$ -- 3091
+swap$ -- 358
+text.length$ -- 0
+text.prefix$ -- 0
+top$ -- 0
+type$ -- 985
+warning$ -- 42
+while$ -- 252
+width$ -- 0
+write$ -- 763
+(There were 42 warnings)

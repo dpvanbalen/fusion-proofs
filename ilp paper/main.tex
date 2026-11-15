@@ -1,0 +1,96 @@
+\documentclass[sigplan,screen,dvipsnames]{acmart}
+\pdfoutput=1
+\input{preamble}
+
+
+\author{David van Balen}
+\email{d.p.vanbalen@uu.nl}
+\orcid{0000-0002-2807-9860}
+\affiliation{%
+  \institution{Utrecht University}
+  \city{Utrecht}
+  \country{Netherlands}
+}
+\author{Gabriele Keller}
+\email{g.k.keller@uu.nl}
+\orcid{0000-0003-1442-5387}
+\affiliation{%
+  \institution{Utrecht University}
+  \city{Utrecht}
+  \country{Netherlands}
+}
+\author{Ivo Gabe de Wolff}
+\email{i.g.dewolff@uu.nl}
+\orcid{0000-0002-4731-2234}
+\affiliation{%
+\institution{Utrecht University}
+\city{Utrecht}
+\country{Netherlands}
+}
+\author{Trevor L. McDonell}
+\email{trevor.mcdonell@gmail.com}
+\orcid{0000-0001-7806-9751}
+\affiliation{%
+\institution{Utrecht University}
+\city{Utrecht}
+\country{Netherlands}
+}
+\authornote{This author has left Utrecht University since this work.}
+
+\copyrightyear{2024}
+\acmYear{2024}
+\setcopyright{acmlicensed}
+\acmConference[FProPer '24]{Proceedings of the 1st ACM SIGPLAN International Workshop on Functional Programming for Productivity and Performance}{September 6, 2024}{Milan, Italy}
+\acmBooktitle{Proceedings of the 1st ACM SIGPLAN International Workshop on Functional Programming for Productivity and Performance (FProPer '24), September 6, 2024, Milan, Italy}
+\acmDOI{10.1145/3677997.3678227}
+\acmISBN{979-8-4007-1100-8/24/09}
+\bibliographystyle{ACM-Reference-Format}
+\citestyle{acmnumeric}
+
+\begin{document}
+\input{abstract}
+\begin{CCSXML}
+  <ccs2012>
+     <concept>
+         <concept_id>10003752.10003809.10003716.10011138.10010041</concept_id>
+         <concept_desc>Theory of computation~Linear programming</concept_desc>
+         <concept_significance>500</concept_significance>
+         </concept>
+     <concept>
+         <concept_id>10011007.10011006.10011008.10011009.10010175</concept_id>
+         <concept_desc>Software and its engineering~Parallel programming languages</concept_desc>
+         <concept_significance>500</concept_significance>
+         </concept>
+     <concept>
+         <concept_id>10011007.10011006.10011050.10011017</concept_id>
+         <concept_desc>Software and its engineering~Domain specific languages</concept_desc>
+         <concept_significance>100</concept_significance>
+         </concept>
+     <concept>
+         <concept_id>10011007.10010940.10011003.10011002</concept_id>
+         <concept_desc>Software and its engineering~Software performance</concept_desc>
+         <concept_significance>500</concept_significance>
+         </concept>
+   </ccs2012>
+\end{CCSXML}
+
+\ccsdesc[500]{Theory of computation~Linear programming}
+\ccsdesc[500]{Software and its engineering~Parallel programming languages}
+\ccsdesc[100]{Software and its engineering~Domain specific languages}
+\ccsdesc[500]{Software and its engineering~Software performance}
+\keywords{fusion, integer linear programming, arrays, data parallelism}
+\maketitle
+\makeatcode % from here on, @map@ is an inline listing
+\newtheorem{formulation}{Formulation}
+
+\input{intro}
+\input{language}
+\input{clustering/clustering}
+\input{ilp/ilp}
+\input{benchmarks/benchmarks}
+\input{relatedwork}
+\input{conclusion}
+
+\makeatchar % from here on, @ is a character
+\bibliography{Bibl}
+\end{document}

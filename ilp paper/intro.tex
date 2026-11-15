@@ -1,0 +1,222 @@
+\section{Introduction}
+
+Combinator-based parallel array languages allow programmers to express data parallelism in a high-level way~\cite{dubach,futhark,multicore,Collins2014NOVAAF,gpunesl,copperhead}. They also
+expose computation and communication patterns to the compiler, and thereby enable the compiler to exploit these patterns to
+generate highly performant code for parallel architectures, such as GPUs and multicore CPUs.  However, to achieve
+satisfactory performance for actual programs, it is not sufficient to only provide efficient implementations of all the
+built-in combinators such as maps, folds, scans and permutations individually. Instead, it is necessary to combine
+and optimise sequences of such combinators. This process is called fusion and in this paper we introduce a novel fusion algorithm, that preserves the parallel structure and finds the best option for fusion, in a larger search space than many existing algorithms.
+
+Already in sequential languages, simply executing the combinators one after the other leads to unnecessary allocation
+and traversals of data structures for all but trivial programs. In a parallel setting, it is even more important than in
+a sequential setting to minimise data access and allocation by fusing sequences of individual combinators into a few, more
+complex operations, since many of these massively data-parallel programs are memory-bound.  This is a well-known issue,
+and there is extensive research both in the sequential~\cite{theorypracticeshortcut,stream,unbuildunfoldr,foldrbuild}
+and parallel~\cite{delayed,graphred,gpunesl,skelfusion,graphpartit} context on how to fuse individual combinators to
+reduce both memory accesses and usage. Unfortunately, most solutions to fusion of sequential programs destroy the
+implicit parallelism present in the combinators by transforming them into complex recursive traversals, so we cannot
+use these approaches for parallel programs.
+
+To achieve the best possible performance on a parallel architecture, we are essentially interested in partitioning the combinators in an array program into an \emph{optimal} set of fusible clusters. % , for some definition of optimal.
+% Unfortunately, finding an optimal schedule is NP-hard \cite{ILP}.
+% In this paper, we present our approach, which uses
+% Integer Linear Programming (ILP).
+% This means that we can optimise for any metric that can be expressed using linear expressions on integer and real variables.
+Most existing fusion methods are \emph{greedy}, but in the context of data-parallel array combinators, we advocate for an exact solution.
+In this paper, we present our approach to finding an optimal loop partitioning that
+leverages Integer Linear Programming (ILP) to provide a
+\emph{flexible} framework for optimising the program based on a set of
+cost metrics, such as minimising the number of manifest arrays or the number of memory
+accesses.
+
+% Finding an optimal loop schedule is an NP-hard problem~\cite{ILP}.
+Let us start by looking at different ways to fuse multiple combinators. 
+% to explore the complexity of the problem.
+% When we have two directly subsequent
+% array combinators, as in the following code snippet
+% \begin{haskell}
+% map (+1) (map (*2) as)
+% \end{haskell}
+% the solution is trivial as we can easily combine them into a single loop (in this case, a map), and eliminate
+% the creation and traversal of the intermediate array. In this paper, we refer to fusion of a consecutive producer and
+% consumer as \emph{vertical fusion}.
+%
+The simplest case is a sequence of @map@ operations, which first apply a function @g@ to all elements of an array @xs@,
+and then a function @f@ to all elements of the resulting array. 
+\begin{python}
+map (f, map (g, xs))
+\end{python}
+Here the inner @map@ produces an array, which is immediately consumed by the subsequent @map@ operation. 
+The
+well-known map-fusion rule can be used to combine this into a single traversal~@map (lam(x) : f(g(x)), xs)@. This way,
+we can eliminate
+the intermediate array, as shown in the dependency graph in Figure~\ref{fig:verhordiag}(a), where the arrows represent
+fusable edges, and the circles contain the combinators we fuse into one kernel. In this paper, we refer to fusion of a consecutive producer and
+consumer as \emph{vertical fusion}~\cite{streamprocessing}.  Now, suppose we need to traverse the same array multiple times, as in the following
+example, also visualised in Figure~\ref{fig:verhordiag}(b):
+%
+\begin{python}
+as = map (f, xs)
+bs = map (g, xs)
+\end{python}
+%
+In contrast to vertical fusion, fusing this program into a single loop will not
+reduce the memory usage of the program, but it will reduce the number of memory
+accesses that are required.
+%
+% A fused version of this code cannot be expressed as a single map, because it produces two separate arrays.
+% note: with a SoA representation (zero-cost unzipping), this example _can_ be expressed as one map. Horizontally fusing
+% a map and a fold over the same array is a better example, but also requires introducing fold already...
+In this paper, we refer to the fusion of two synchronous traversals on the same array
+into a single loop as \emph{horizontal fusion}, also known as \emph{tupling}~\cite{Bird80:Tabulation,tuplingChin,streamprocessing}. While
+all approaches to fusion can deal with straightforward occurrence of vertical fusion, many local rewrite-based systems~\cite{theorypracticeshortcut,stream,unbuildunfoldr,foldrbuild,delayed} do not handle horizontal fusion.
+
+% \dvb{The plan was to replace singleLoop here with filter, but even though filter's usecase is very convincing, the implementation uses hacks like undefined and needs the hack of allocating too much before trimming it to ensure that it can be fused. For this reason, I think we should maybe just mention it here and leave the implementation in the benchmarks section: we do not want to lose readers here already who find that implementation too imperative/weakly typed/unsafe.}
+% \tlm{good points. if it can shorten/simplify the intro it can still be worth it.
+% we do not necessarily have to explain all the details, it just has to be an
+% example of all the things we will talk about later on, and demonstrate a gap in
+% the current research.}
+
+% Data-parallel @filter@ on arrays can be implemented using a @scan@ to compute the new index of each element, and a reduce-by-index to write to the output. 
+% Our method is capable of completely fusing this function, as we discuss in more detail in Section \ref{sec:benchmarks}.
+
+To illustrate some challenges of fusion, let us consider a more complex program, where it is much less obvious how it can be translated into a single
+parallel loop:
+%
+\begin{python}
+def singleLoop (as):
+  bs = reverse (as)
+  cs = map (f, as)
+  ds = map (g, cs)
+  result = zipWith3 (lam(b,c,d) : b+c+d, bs, cs, ds)
+  return result
+\end{python}
+% reverse :: Vector Int -> Vector Int
+% reverse xs = gather is xs
+%   where n  = size xs
+%         is = generate n (\i -> n-i-1)
+
+%
+As in the first example, the result of @map f@ is consumed by @map g@. 
+However, this time, we cannot rewrite this into a single map, since the intermediate array @cs@ is also an input to  @zipWith3@, which sums the corresponding elements of its three input arrays. 
+% This function can be fused into a single
+% loop, but how to accomplish this is not as clear as in the previous examples.
+% Here, @ds@ is also the result of applying two successive maps to an input array @as@. In contrast to our first example,
+% @cs@ is used in multiple places so it cannot be fused vertically.
+In such a situation, many existing methods take one of two approaches: they either
+(1) duplicate work, inlining the computation of @cs@ so it can be fused; or
+(2) do not perform fusion.
+In many cases, duplicating work is actually better than forgoing fusion, since the
+time to access data in main memory is significantly higher than the time to
+execute arithmetic operations on values already in registers. However, without
+analysing the functions @f@ and @g@ (which may be non-trivial), such work
+duplication could result in a slow-down of the program, which is why many fusion
+systems conservatively choose to avoid duplicating work.
+In this paper we propose a third option:
+\emph{diagonal fusion}, shown in Figure~\ref{fig:verhordiag}(c). Diagonal fusion merges the two maps as in vertical fusion, but
+stores the result of the intermediate computation as well.
+This gives us the best of both worlds: minimising the number of array accesses,
+but without introducing work duplication.
+
+% Figure~\ref{fig:verhordiag} visualises  vertical, horizontal and diagonal
+% fusion, the three classes of array fusion we consider in this paper, in a \emph{data dependence graph}. 
+% Single arrows represent fusable edges in the data-flow graph, and circles encompass the combinators which have been fused into a single kernel.
+\input{tikz-vertical-horizontal-diagonal}
+
+Returning to @singleLoop@, there are more facets in this function that complicate fusion: the computation of @bs@ accesses @as@ in a different order than
+the computation of @cs@ does, which means that those memory reads cannot be fused horizontally.
+We can, however, fuse them into one loop using multiple reads from the same array.
+% This is a special case of \emph{independent fusion}, where two loops are combined without sharing any arguments.
+
+A fusion system that is capable of all these different kinds of fusion is able to fuse @singleLoop@ into a single loop, without any intermediate arrays.
+% The approach we present in this paper combines all these different types of fusion; horizontal, vertical and independent. For
+% the\\@singleLoop@ example, only the combination of all three results in a single loop, without the creation of any
+% intermediate arrays. 
+% To the best of our knowledge, only the approach described in~\cite{graphred} achieves this result.
+% for @singleLoop@.
+%
+There is, however, a challenge associated with supporting all of these fusion techniques at the same time, as it 
+may greatly increase the search space. In fact, finding the optimal loop partitioning according to some given
+metric is an NP-hard problem~\cite{ILP}. 
+In this work, we describe an Integer Linear Programming formulation that models this search space, extending previous work in this domain to add support for order changing operations, like @gather@ and @backpermute@ (backwards permutations).
+% In contrast to most existing methods, including~\cite{graphred}, we do not
+% choose the schedule via a greedy algorithm, but  perform \textit{optimal}
+% fusion: our fusion system is capable of any semantics-preserving transformation,
+% and chooses the one which minimise the given cost function, which we
+% accomplish by formulating the problem as a set of constraints that can be solved as
+% an Integer Linear Program. 
+%We extend previous work in this vein to add support for order-changing operations such as @reverse@.
+ 
+%To the best of our knowledge, only the approach described in \cite{graphred} achieves this result for @singleLoop@.
+%What makes our fusion algorithm drastically different, is that we use an ILP solver to find the optimal solution even when greedily fusing is not enough,
+%and we delay fusion of a cluster until code generation to support fusing even operations that cannot be expressed in a single primitive.
+% \dvb{we also mention np-hard, ilp, and optimality wrt a cost function at the start of the introduction. Should we remove either of these?}
+% We compare our method with it, and other closely related approaches, in more detail in Section \ref{sec:relatedw}. 
+% The main difference between our approach and most of the existing methods is
+% that while they combine combinators greedily, we perform \textit{optimal}
+% fusion: our fusion system is capable of any semantics-preserving transformation,
+% and chooses the one which minimise the given cost function.
+% Finding such an optimal loop schedule is an NP-hard problem~\cite{ILP}, which we
+% accomplish by formulating the problem as a set of constraints that can be solved as
+% an Integer Linear Program.
+% The ILP formulation is directly based on the array combinators, and we express
+% the fusion rules using the static guarantees that these combinators provide.
+% This is not a new approach, but our ILP formulation is the first to include support for functions such as @gather@ or @backpermute@.
+% We extend previous work in this vein to add support for order-changing
+% operations such as @gather@. % , which we say in the example @singleLoop@.
+
+% The main difference between our approach and most of the existing methods is that while they combine combinators greedily, we perform \textit{optimal} fusion: our fusion is capable of any semantics-preserving fusion transformation, and chooses the best such transformation (with respect to a certain cost function).
+% This is an NP-hard problem, which we solve using an Integer Linear Programming formulation.
+% The ILP formulation is directly based on the array combinators, and we express the fusion rules using the static guarantees that these combinators provide.
+% This is not a new approach, but our ILP formulation is the first to include support for functions such as @gather@ or @backpermute@.
+
+% While the @singleLoop@ example can be rewritten in terms of a single combinator, this is not generally the case, for
+% example when @fold@s are involved. We address this problem by splitting our fusion transformation into two phases:
+% First, we merely \textit{cluster} the combinators.
+% Later, during the code generation phase, we translate these clusters into explicit imperative loop nests and kernels.
+% These loop nests are more difficult to reason about than straightforward combinators, but by using the clustering information from the fusion step we can easily fuse these explicit loops.
+% This idea of delaying fusion until we reach a less structured, more expressive language, enables more fusion opportunities.
+
+%Our approach to fusion consists of two phases: First, an ILP formulation determines the globally optimal
+%\emph{clustering} of the array combinators present in the program. Then, we translate these clusters into explicit
+%imperative loop nests, producing a single kernel per cluster.  The key idea is that, since imperative loop nests are
+%more difficult to reason about than collective array combinators, we use the clustering choices based on the combinators to guide the code generation of fused loops.
+% This paper describes our ILP formulation, which extends existing work to support core parallel primitives such as @gather@.
+
+% It is trivial to fuse explicit loops in imperative languages, but very difficult to analyse whether this transformation is \textit{legal}, that is, \textit{semantics preserving}.
+% Higher-order array combinators on the other hand, cannot generally \textit{themselves} be fused (for example, a parallel @fold@ and @map@ over the same array cannot be expressed as one operation), but the abstractions they provide give us guarantees that the corresponding \textit{explicit loops} can safely be fused.
+% Here, our main idea follows: we will group the combinators in an early compiler pass, and then \textit{fuse} their explicit loops during code generation.
+
+This paper makes the following contributions:
+\begin{itemize}[leftmargin=*]
+    \item We present a formalisation of vertical, horizontal, and diagonal fusion,
+          and the conditions under which order-changing operations such as @gather@ can fuse
+          (\S\ref{sec:fusion});
+
+    \item We present an ILP formulation for the optimal clustering of combinator based 
+          parallel array programs, supporting a set of common parallel array combinators
+          (\S\ref{sec:ilp});
+
+    % \item We use this intermediate representation to \emph{delay} fusion, which
+    %   enables more fusion opportunities (\S\todo{section}).
+
+    % \item We present a loop generation algorithm that generates fused code for
+    %   each cluster (\S\ref{sec:codegen}); and
+      % , which pushes the @gather@ index permutations through the
+      % producers of its input array;
+
+    \item We present an evaluation of the algorithm, which we have implemented and benchmarked in the Accelerate
+      framework~\citep{multicore}, a parallel array language embedded in Haskell (\S\ref{sec:benchmarks}).
+
+    % \item We give an implementation of our algorithm in the data-parallel
+    %   embedded array language Accelerate.
+\end{itemize}
+
+The rest of this paper is structured as follows:
+Section~\ref{sec:language} briefly introduces the language we perform fusion on.
+In Section~\ref{sec:fusion}, we discuss fusion semantics and derive rules that describe when certain combinators are fusible,
+whereas Section~\ref{sec:ilp} formalises these rules to as Integer Linear Programming problem.
+Finally, we evaluate our fusion algorithm in Section~\ref{sec:benchmarks} by looking both at the time required to
+find the optimal clustering schedule, as well as the effect of the optimisation on the runtime of the program, for a range of different benchmarks.
+
+ 

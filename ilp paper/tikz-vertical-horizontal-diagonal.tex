@@ -1,0 +1,61 @@
+\begin{figure}
+    % putting them all in 1 tikz picture would help with aligning them better
+    % but then we can not give individual captions
+    \begin{subfigure}{.1\textwidth}
+        \centering
+        \begin{tikzpicture}
+            \node (xs) at (0,0) {\codefamily xs};
+            \node (as) at (0,-1) {\codefamily {\color{ForestGreen}map }g\vphantom{f}};
+            \node (bs) at (0, -2) {\codefamily {\color{ForestGreen}map }f\vphantom{g}};
+            \node (o1) at (0, -3) {};
+            \draw[->]                (xs) -- (as);
+            \draw[->]                (as) -- (bs);
+            \draw[->]                (bs) -- (o1);
+            \draw (0,-1.5) circle [x radius=0.7, y radius=1.1];
+        \end{tikzpicture}
+        \caption{Vertical}
+        \label{fig:vertical}
+    \end{subfigure}
+    \begin{subfigure}{.2\textwidth}
+        \centering
+        \begin{tikzpicture}
+            % By adding an unused invisible node above xs, we could vertically
+            % align these three a lot better, but for some reason that still
+            % does not perfectly align the captions so perhaps it's better to leave it as is.
+            \node (xs) at (0,0) {\codefamily xs};
+            \node (as) at (-0.7, -1.5) {\codefamily {\color{ForestGreen}map }f\vphantom{g}};
+            \node (bs) at (0.7, -1.5) {\codefamily {\color{ForestGreen}map }g\vphantom{f}};
+            \node (o1) at (-0.7, -3) {};
+            \node (o2) at (0.7, -3) {};
+            \draw[->]                (xs) -- (as);
+            \draw[->]                (xs) -- (bs);
+            \draw[->]                (as) -- (o1);
+            \draw[->]                (bs) -- (o2);
+            \draw (0,-1.5) circle [x radius=1.3, y radius=0.6];
+        \end{tikzpicture}
+        \caption{Horizontal}
+        \label{fig:horizontal}
+    \end{subfigure}
+    \begin{subfigure}{.14\textwidth}
+        \centering
+        \begin{tikzpicture}
+            \node (xs) at (0,0) {\codefamily xs};
+            \node (as) at (0, -1) {\codefamily {\color{ForestGreen}map }g\vphantom{f}};
+            \node (bs) at (1, -2) {\codefamily {\color{ForestGreen}map }f\vphantom{g}};
+            \node (o2) at (1, -3) {};
+            \node (o1) at (0, -3) {};
+            \draw[->]                (xs) -- (as);
+            \draw[->]                (as) -- (bs);
+            \draw[->]                (as) -- (o1);
+            \draw[->]                (bs) -- (o2);
+            \begin{scope}[rotate around={140:(0.5,-1.5)}]
+                \draw (0.5,-1.5) circle [x radius=1.4, y radius=0.6];
+            \end{scope}
+        \end{tikzpicture}
+        \caption{Diagonal}
+        % \\ \lstinline{let ys = map g xs} \\ \lstinline{in (ys, map f ys)}}
+        \label{fig:diagonal}
+    \end{subfigure}
+    \caption{Three types of fusion}
+    \label{fig:verhordiag}
+\end{figure}

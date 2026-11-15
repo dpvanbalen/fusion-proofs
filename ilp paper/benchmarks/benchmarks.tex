@@ -1,0 +1,366 @@
+\section{Evaluation}\label{sec:benchmarks}
+In this section, we examine the difference between our sample cost models, and see whether there is a large difference in performance between such a cost model or a greedy clustering algorithm.
+We compare the performance by measuring the runtime of compiled Accelerate programs on a 16-core AMD Ryzen Threadripper 2950X.
+% Because finding the optimal cost model is not in scope for this paper,
+% the point of these benchmarks is not to show an improvement.
+% Rather, it is to look at some programs, and show the difference between our example cost models.
+
+
+% For Figure~\ref{fig:bench1}, we use the average runtime of four cost models, ignoring the number of clusters.
+% As we mentioned previously, not only is the number of clusters a bad heuristic, 
+% but our cost model also cannot accurately optimise for it because we keep our ILP linear in the size of the data dependence graph.
+
+\paragraph{Greedy}
+We use two greedy algorithms in this study; one that prioritises fusing edges at the \emph{top} of the data dependence graph and one that prioritises fusing edges at the \emph{bottom}.
+Both of these iteratively pick edges, try to fuse them, and check whether there is still a solution using our model.
+The only difference is the order in which they traverse the list of edges.
+Because they use an ILP solver to check for the existance of a solution at each iteration, they are not fast, but the solutions they find are always locally maximal (extra edges can only be fused if one first unfuses other edges).
+Both algorithms are clearly not optimal, but as an overestimation of typical greedy fusion algorithms they are the best comparison we have.
+Actual fusion algorithms commonly used in compilers usually do not support diagonal fusion, but these do.
+% There is no prior work for intelligently fusing @gather@-like operations.
+\input{benchmarks/graphs}
+
+\paragraph{Greedy counterexamples}
+% The function @matmul@ is a simple definition of matrix multiplication.
+% It can be completely fused into a single cluster, removing the large intermediate arrays @xsIs@, @ysIs@, @xs2@ and @ys2@. 
+% \begin{python}
+% def matmul(xs,ys):
+%   rows, n = size(xs)
+%   n, cols = size(ys)
+%   xsIs = generate (rows,cols,n) (lamx y z:(x,z))
+%   ysIs = generate (rows,cols,n) (lamx y z:(z,y))
+%   xs2 = gather xsIs xs
+%   ys2 = gather ysIs ys
+%   total = zipWith (*) xs2 ys2
+%   result = fold (+) 0 total
+%   return result
+% \end{python}
+% However, when we view @matmul@ in the context of a slightly larger program, we get a decision.
+% If we fuse the @map@ that creates @bs@ with the @map@ that creates @xs@ and the @gather@ that consumes xs, we end up having to manifest @xs2@ in @matmul@.
+% Instead, in this example it would be better to fuse @matmul@ into one loop and the rest of @matmul_context@ into another.
+% \begin{python}
+% def matmul_context(as):
+%   bs = map (lama:a*2) as
+%   xs = map (lamb:b+1) bs
+%   ys = map (lamx:x/bs!(0,0)) xs
+%   result = matmul xs ys
+%   return result
+% \end{python}
+% We find that the \emph{top-down} greedy algorithm makes exactly this mistake, and similarly the \emph{bottom-up} greedy algorithm fails on the following example:
+We have two small examples that showcase a simple trap that the greedy algorithms fall into.
+In the first example, we @gather@ a large intermediate array that can be contracted if fused with both of the @fold@ operations.
+The bottom-up greedy algorithm first fuses the final @map@ into @ys@, after which the two @fold@s can no longer be fused into the same cluster, forcing @large@ to be manifest.
+This causes our specific benchmark (where @m@ is one million) to be twenty times slower than the optimal fusion assignment.
+Note that none of the cost functions we show in this paper take the size of the array into account, but our formulation does support arbitrary weights on any fusible edge or contractable array.
+\begin{python}
+def greedyBottomUpBad(xs,m):
+  n = shape xs
+  is = generate ((n,m),lamn m: n)
+  large = gather (is, xs)
+  ys = fold (+, large)
+  zs = fold (*, large)
+  result = map (lamy: y + zs!0, ys)
+  return result
+\end{python}
+For the top-down greedy algorithm, we cannot force it to manifest a @gather@ed array as easily.
+Instead, we show a program where the greedy algorithm chooses a \emph{diagonal} fusion of @cs@ with @bs@, whereas the ILP is able to \emph{vertically} fuse @cs@ with @es@.
+This only causes it to take about 1.5 times as long as the ILP solution.
+\begin{python}
+def greedyTopDownBad(as):
+  n = shape as
+  bs = map (lama:a*2, as)
+  cs = map (lamb:b+1, bs)
+  ds = generate (n, lami:i+bs!0)
+  es = zipWith (+, cs, ds)
+  result = fold (+, es)
+  return result
+\end{python}
+
+\paragraph{Large case studies}
+We measured the performance of our ILP formulation and the resulting fusion assignments on a few large data-parallel problems.
+As these are too large to manually extract an ILP or fuse, we are restricted to the programs that are already implemented in our language: 
+Livermore Unstructured Lagrangian Explicit Shock Hydrodynamics (LULESH) is a hydrodynamics simulation program~\cite{lulesh}.
+FlashAttention is an exact attention algorithm that utilises tiling~\cite{flashattention}.
+Multigrid is a three dimensional benchmark from the NAS Parallel Benchmarks~\cite{nasparallel}. It approximates the solution to a specific discrete Poisson problem.
+
+\subsection{Runtime Analysis}
+We analyse the runtime of a few programs when compiled using one of our cost models, a greedy algorithm, or no fusion at all. The results are in Figures~\ref{fig:bench1} and~\ref{fig:bench2}.
+The greedy algorithms perform well on the selected large benchmarks, but the small examples highlight their pitfalls.
+
+When comparing the various cost functions, we see that the number of clusters is not a great target for runtime optimization.
+The other cost functions perform very similarly on most benchmarks, with the exception of FlashAttention.
+Our implementation of FlashAttention has multiple instances of the pattern where an $n$-dimensional array is @gather@ed to $n+1$-dimensions, and the result is then reduced back to $n$ dimensions with a @fold@.
+We presume that the large difference between the cost functions is due to this pattern, where only considering the number of array reads does not manage to eliminate the $n+1$ dimensional arrays.
+
+
+The fact that the greedy algorithms match or even slightly outperform the ILP solutions on the large benchmarks is a signal that none of the cost functions we consider in this paper effectively models expected run time on our machine.
+Our ILP formulation of the search space, and the implementation in Accelerate that we used for these benchmarks, enable future research into cost functions that accurately optimize for runtime or other targets on specific hardware.
+One example would be to create a linear combination of a set of cost functions, and use auto tuning to find the coefficients of this combined cost function.
+
+
+\begin{table}
+  \caption{ILP solve time (`reads and writes' metric)}
+  \begin{tabular}{llll}
+  \toprule
+  Benchmark & Combinators & Gurobi \\
+  \midrule
+  FlashAttention & 66   & \SI{9.77}{s}\\
+  LULESH         & 51   & \SI{0.42}{s}\\
+  Multigrid      & 99   & \SI{0.29}{s}\\
+  \bottomrule
+  \end{tabular}
+  \label{fig:solvetime}
+\end{table}
+
+
+\subsection{ILP Solve Time}
+The inherent trade-off we explore with this work involves solving an NP-hard problem at compile time. 
+We used the open-source ILP solver CBC version 2.10.7~\cite{cbc2-10-7}, as well as the commercial ILP solver Gurobi version 9.1.2~\cite{gurobi}. 
+The results for Gurobi are shown in Figure~\ref{fig:solvetime}, but CBC was unable to solve any of the three large benchmarks within the time limit of one hour.
+
+To give a rough indication of the size of our benchmark programs, we've included the number of array combinators in the table. 
+As we can see by comparing FlashAttention with Multigrid, the sheer number of combinators is not an accurate predictor of the difficulty to find the optimal fusion assignment. 
+
+Gurobi is capable of solving our problems much faster than CBC is, on the same hardware. 
+This is unsurprising; the open-source solvers are known to currently be much slower than the top commercial solvers~\cite{comparingsolvers}.
+We hypothesize that this is because Gurobi recognizes some of the structure in our ILP that CBC does not.
+For example, for any clustering, there is a partial order on the $\pi$ variables, but the exact numerical values of them are irrelevant.
+There is also hope for contexts where commercial solvers are not available: 
+CBC found the optimal solution to these problems in minutes, and spent the rest of its time failing to prove that this solution is optimal.
+It is possible to use solutions that solvers find even when they are not optimal, because our ILP defines a search space wherein all solutions represent a viable partitioning.
+We have not attempted to write an approximation algorithm for any of our cost functions ourselves, but running a solver with a reasonable time limit could be viable.
+
+% \paragraph{Complex}
+% \input{benchmarks/complexgraph}
+% % \input{benchmarks/difficultgraph} % skipped for page limit
+% This example uses @gather@ (for clarity, the less fusible @map@ equivalent is shown too) in a context where it cannot fuse with the source array.
+% Figure~\ref{fig:complexgraph} shows the possible clusterings on this function, but we note that even
+% our no-fusion baseline performs similar to all alternatives here.
+% \begin{python}
+% def complex (xs):
+%   as = map (+1, xs)
+%   bs = map (+2, xs) 
+%   cs = gather (bs, as) # map ($\lambda$a : bs!a, as)
+%   ds = gather (as, bs) # map ($\lambda$b : as!b, bs)
+%   return (cs, ds)
+% \end{python}
+
+% This example becomes interesting once we put it in context.
+% @complexZip (xs)@ is defined as @zipWith (+, complex (xs))@,\\and @mapComplex (xs)@ is @complex (map (+1, xs))@.
+% These small changes drastically change the way the entire function performs when fused, which is mainly visible when comparing to the unfused version.
+% For example, the greedy algorithm in our benchmark got the same result on @mapComplex@ as all our cost models, namely the left option from Figure~\ref{fig:complexgraph} with @ys@ fused vertically into @as@ and @bs@.
+% A greedy algorithm which fuses edges from the bottom of the dependency graph to the top, such as the one by Troels et al.~\cite{graphred} (used in Futhark), instead finds the right solution with @ys@ fused diagonally into @as@.
+
+% We also find that @complexZip@, when fused, runs faster than @complex@, despite doing more work.
+% This is because @complexZip@ allows the otherwise independent loops @cs@ and @ds@ to be fused.
+% Whether or not this is a runtime improvement likely depends on properties of the hardware used, such as cache size.
+
+% \paragraph{Reverses}
+% This function can be fused into a single loop, which means that all our cost models and the artificially greedy algorithm result in the same clustering.
+% \begin{python}
+% def reverses (xs):
+%   as = reverse (xs)
+%   bs = zip (xs, as)
+%   cs = reverse (bs)
+%   (ds, es) = unzip (cs)
+%   return (ds, reverse (es))
+% \end{python}
+
+% \paragraph{SingleLoop}
+% This is the function from the introduction, but with a slight change. 
+% We disabled the inference that all the @gather@s that arise from the @zipWith3@ are identical,
+% which results in an intermediate representation that has five @gather@s and cannot be fused into
+% a single loop.
+% We chose to disable this check, rather than add more @gather@s into the function,
+% because this gives an interesting fusion choice on a small example program, which we think is representative of the kinds of choices that are naturally present in more complicated programs.
+% The greedy algorithm fuses @cs@ and @ds@ diagonally, and puts the rest of the combinators 
+% (@gather@s and the final @map@) in a second cluster.
+% The ILP cost models all chose for one cluster with @cs@, and one cluster with
+% all other combinators.
+% % The number of clusters cost model results in a program that is about five times as slow as the other cost models on this benchmark,
+% % and the unfused version is about eight times as slow.
+
+% Overall, we see that the four reasonable cost functions perform very similarly in these small benchmarks,
+% often even choosing the same clustering.
+% A greedy algorithm also gets some of our simple examples right, but as @singleLoop@ shows,
+% there is still a lot to be gained from being smarter about the clustering choices.
+% In future research we intend to systematically search for the best cost function for a given machine and purpose.
+
+% uncomment this for a small table, but I don't think it really adds anything
+
+% \subsection{Code statistics}
+% \makeatchar
+% \input{benchmarks/tablestats}
+% \makeatcode
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%% old evaluation section below %%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+% % \tlm{Are any of the programs from the T2 paper (futhark) Fig 9 interesting to
+% % use here; those are some examples of programs that they explicitly avoid fusing.
+% % case 6 and maybe case 4? They seem to have trouble with fold and scan, which
+% % seems the idea behind their proposed extension in S4.2, but that might be
+% % particular to their handling of multidimensional arrays as combinator nests.}
+
+% % dvb: No, sadly those examples are really cases where fusing is impossible or duplicates work. The only exception is case 6, where you could fuse all three combinators, but even this they mention in the paper.
+% \makeatchar
+% \input{benchmarks/table}
+% \makeatcode
+% \textbf{TODO: now that we can measure execution time, need to add larger programs. This has some other effects: we get way too many results to show them all, and we can't measure execution time for some variants, and we don't have an automated way to gather the non-timing measurements from large programs. Maybe we should do these non-timing statistics for some interesting microbenchmarks, and timing results for larger programs? }
+% We compare the execution time, as well as other statistics (number of loops, intermediate arrays and memory accesses), of \textbf{TODO} example programs.
+% We analyse the resulting code for \textbf{TODO} different fusion methods:
+% Unfused code, \textbf{TODO} different cost functions using our approach, and the three main alternative fusion methods for parallel array languages.
+% These are delayed arrays, both with and without work duplication, and a graph reduction based approach used by the language Futhark \cite{delayed,graphred}.
+
+% In all cases, we know that our algorithm finds a solution which minimises the target, except for the number of clusters (because we split some clusters into independent components).
+% Even in that metric, we get an optimal solution in these specific examples.
+% More interestingly, the cost function which minimises the number of array accesses also performs well on the other two metrics.
+% The version of delayed arrays that duplicates work is the only outlier, because all the other methods are not capable of duplicating any work.
+% In these examples, work is sometimes needlessly duplicated, but the function @complex@ is an excellent example where recomputation saves a lot of memory costs.
+% The full results can be found in Table \ref{fig:results}, where the best results in each column are highlighted in bold.
+
+% % The benefits of fusion vary strongly between programs, which makes it difficult to present an objective measurement on a large program.
+% % Instead, we look at smaller benchmarks and show that a better fusion algorithm \emph{can} make a big difference.
+% % All benchmarks compare the result of our fusion algorithm with fusion through \emph{delayed arrays}, a simple but effective method for vertical fusion.
+% % For these benchmarks, we emulate delayed arrays by simply adding fusion-preventing barriers to the functions, keeping all else equal, using the CPU backend on a 16-core system.
+
+% % In Tables \ref{table:nloops} and \ref{table:readswrites}, we compare our fusion method with various other methods. In some cases, allowing work duplication allows more aggressive fusion. The approach detailed in this paper corresponds with `optimal fusion (no work duplication)'.
+% % Table \ref{table:nloops} simply counts the number of generated loops, which in our case corresponds to the number of clusters.
+% % Table \ref{table:readswrites} shows the number of array reads and array writes, per element of the input array.
+
+% % \subsection{SingleLoop}
+% % This is the example function from the introduction, which our method can fuse into a single parallelised loop.
+
+% \subsection{Diagonal}
+% This benchmark consists of two maps that can be diagonally fused:
+% \begin{haskell}
+% diagonal xs =
+%   let ys = map (+2) xs
+%       zs = map (+3) ys
+%    in (ys, zs)
+% \end{haskell}
+  
+
+% \newpage
+% \subsection{Complex}
+% % Tom was curious what the work duplicated version looks like
+% % Sadly, the work duplicated version (commented below) does not exactly make anything any clearer
+% This example uses @gather@, in a context where we cannot fuse with the source array.
+% For clarity, the equivalent formulation using explicit indexing is also added, which results in exactly the same generated code in in this example.
+% % \begin{minipage}[t][][t]{.5\linewidth}%
+% \begin{haskell}
+% complex xs =
+%   let as = map (+1) xs
+%       bs = map (+2) xs 
+%       cs = gather bs as -- map (\textbackslash a -> bs!a) as
+%       ds = gather as bs -- map (\textbackslash b -> as!b) bs
+%   in (cs, ds)
+% \end{haskell}
+% % \end{minipage}%
+% % \hfill%
+% % \noindent\begin{minipage}[t][][t]{.4\linewidth}%
+% % \begin{haskell}
+% % workduplicated xs =
+% %   let cs = map (\x -> 
+% %                 let a  = x+1
+% %                     x' = xs!a
+% %                     b  = x'+2
+% %                     in b) xs
+% %       ds = map (\x -> 
+% %                 let b  = x+2
+% %                     x' = xs!b
+% %                     a  = x+1
+% %                     in a) xs
+% %   in (cs, ds)
+% % \end{haskell}
+% % \end{minipage}\\
+% Delayed arrays cannot fuse anything here, whereas our method can choose, depending on the cost function used, between the clusterings in Figure \ref{fig:complexgraph}.
+% Work duplication is exceptionally effective in this case, and we expect a fusion method which takes advantage of this to generate faster code for parallel hardware than our method.
+
+% The horizontal version has fewer loops, although this includes a fusion of two independent combinators, and both use the same amount of memory and array accesses. 
+% It depends on the chosen cost function which clustering should be preferred.
+
+% \subsection{NP-difficult}
+% This example showcases the complexity of finding the optimal solution.
+% For the function @complex@, the best solution was to diagonally fuse either @as@ with @cs@, or @bs@ with @ds@.
+% In this case, however, it is probably better to fuse @as@ and @bs@ with the preceding @map@, as this results in fewer intermediate arrays and fewer memory accesses than adding another diagonal fusion on top, which is what Futhark's greedy algorithm does.
+% \begin{haskell}
+%   npDifficult xs =
+%     let ys = map (+1) xs
+%      in complex ys
+% \end{haskell}
+
+% % \tlm{probably better: can we be more concrete?}
+% % \dvb{It depends on the cost function! The second part of that sentence tries to quantify: Using the metrics which I personally think are most important, Futhark's fusion is worse. Can we make this more clear?}
+
+% % \tlm{Do I understand correctly that with our fusion method the first cluster
+% % outputs as and bs, and then cs and ds can be executed concurrently (i.e. span is
+% % 2)? Whereas Futhark must execute the three kernels sequentially (span is 3)?}
+% % \dvb{Yes, but I don't think we want to argue for task-parallelism-span to be a big target}
+
+% \subsection{Filter}
+% A data-parallel filter can be implemented using @scanl@ and @reduce-by-index@. %\cite{blellochfilter}.
+% % \todo{Trevor, I could not find the source you were referring to? "Prefix Sums and Their Applications" does not mention filters afaics}
+% % \tlm{honestly I can't remember where it is from\ldots}
+% % I do not think we want to show this code; it is too in-depth and messy (exclusive scan, allocate/undefined, non-commutative reduce-by-index).
+% % \begin{haskell}
+% % filter p xs = let
+% %   flags = map p xs
+% %   (indices, length) = exclusiveScanl (+) 0 flags
+% %   ys = zip3 xs flags indices
+% %   target = generate length (\i -> undefined)
+% %   in reduce-by-index 
+% %     (\(x, flag, ix) -> 
+% %       if flag then 
+% %         Just ix 
+% %       else 
+% %         Nothing) 
+% %     (\(x, flag, index) u -> x) 
+% %     ys 
+% %     target
+% % \end{haskell}
+% The fusion of such a filter depends strongly on the scan implementation chosen, so we have evaluated using both a single-pass scan and a 3-stage scan-then-propagate scan.
+% The naive implementation allocates a target of the correct size after the @scan@.
+% This would split the @filter@ into at least two kernels, so we instead assumed that a target is allocated up-front, either using domain knowledge to figure out its size or simply of the size of the input, in which case it needs to be trimmed after the @scan@.
+% This choice does not make any difference for the 3-stage @scan@ results.
+% Futhark has @filter@ as a built-in primitive, but for this benchmark we tested a direct translation using @scan@s.
+% Note that we have been generous to the delayed arrays approaches here: 
+% if fusion is performed after splitting @scan@ into its three stages, the propagate stage can be fused into its consumer.
+% We have assumed this behaviour here, even though we are not aware of any implementations that fuse this well.
+
+% % \begin{figure}[t]
+% %   \begin{tikzpicture}
+% %       \node (xs)                                          {xs};
+% %       \node (flags)     [below of=xs, right of=xs       ] {map p};
+% %       \node (local)     [below of=flags                 ] {local scan};
+% %       \node (global)    [below of=local                 ] {global scan};
+% %       \node(invisible) [below of=global, left of=global] {};
+% %       \node (prop)      [left of=invisible] {propagate};
+% %       \node (zip3)      [below of=prop,                 ] {zip3};
+% %       \node (reduce-by-index)   [below of=zip3, right of=zip3   ] {reduce-by-index};
+% %       \node (generate)  [below of=global                  ] {allocate target};
+% %       \draw[->]                (xs) -- (flags);
+% %       \draw[->]                (xs) -- (zip3);
+% %       \draw[->]                (flags) -- (zip3);
+% %       \draw[->]                (flags) -- (local);
+% %       \draw[->]                (prop) -- (zip3);
+% %       \draw[->]                (zip3) -- (reduce-by-index);
+% %       \draw[->]                (local) -- (prop);
+% %       \draw[-{Implies},double] (local) -- (global);
+% %       \draw[-{Implies},double] (global) -- (prop);
+% %       \draw[-{Implies},double] (global) -- (generate);
+% %       \draw[-{Implies},double] (generate) -- (reduce-by-index);
+% %       \draw (1,-1.5) circle [x radius=0.8, y radius =1.3];
+% %       \draw (-0.5,-5) circle [x radius=1.3, y radius =1.3];
+% %   \end{tikzpicture}
+% %   \caption{
+% %     todo:if we want this, make it look good! 
+% %     The data dependence graph of filter using a 3-stage scan.}
+% % \end{figure}
+
+
+ 

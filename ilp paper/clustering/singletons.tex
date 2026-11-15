@@ -1,0 +1,52 @@
+\subsection{Cluster Notation for Combinators}\label{ssec:clusternotation}
+We characterise clusters $\clus{I}{O}$ in this context solely in terms of
+the set of their input arrays $I$ and output arrays $O$, and the order in which these are accessed and produced. $I$ and $O$ contain elements $p$ of the form $x$ or $\varF{x}{\order{d}}$.
+The annotation $\order{d}$ refers to the order in which the input is consumed or the output produced. The order
+$\order{d}$ can either be $0$, for left-to-right traversal, $1$ for right-to-left traversal, or $\order{d} \in \{2..g+1\}$ (with
+$g$ the number of @gather@ operations in the program) if the order is determined by a @gather@ operation with
+the label $\order{d}$. Inputs or outputs for which the travelsal order is unknown have no annotation.
+In \IR, this is the case for array indexing and scatter, which respectively consume and produce an array
+in an unpredictable order. The fusion rules, which we introduce later, only fuse arrays with an order annotation.
+Some combinators, gather and scans in \IR, put requirements on this order as we will later explain.
+
+For example, @y = map (+1) x@ has $x$ as input and $y$ as output.
+It produces the output in the same order as it consumes the input, hence we represent it as
+$\clus{\varF{x}{\order{d}}}{\varF{y}{\order{d}}}$. Now consider @y = map (\i -> z ! i) x@, which reads from array $z$ in an unpredictable order.
+Hence this is represented as $\clus{\varF{x}{\order{d}},\varI{z}}{\varF{y}{\order{d}}}$.
+
+We give the cluster representation of all combinators in Table~\ref{table:singleton-clusters}. The free array variables
+of a term $t$ are denoted by $\textrm{free}\ t$ (e.g., the variable $z$ in the previous @map@ example). Concretely,
+these variables are the array variables used as source for array indexing in expressions. As they are accessed in an
+arbitrary order, we can not fuse their computations.
+
+\begin{table}
+\caption{Input and output of combinators in \IR.}
+\centering
+{
+\setlength{\tabcolsep}{0.1em}
+\begin{tabular}{l r c l}
+  \hline
+  \multicolumn{1}{c}{\textbf{Combinator}} & \multicolumn{2}{r}{\textbf{Cluster}} & \\
+  \hline
+  \lstinline[mathescape]|ys = generate (s, f)|
+    & $[\textrm{free}\ s, \textrm{free}\ f$ & $|$ & $\varF{ys}{\order{d}}]$ \\
+  \lstinline[mathescape]|ys = map (f, xs)|
+    & $[\textrm{free}\ f, \varF{xs}{\order{d}}$ & $|$ & $\varF{ys}{\order{d}}]$ \\
+  \lstinline[mathescape]|ys = gather$_\orderL$ (is, xs)|
+    & $[\varF{is}{\order{d}}, \varF{xs}{\orderL}$ & $|$ & $\varF{ys}{\order{d}}]$ \\
+    \lstinline[mathescape]|ys = scatter|
+      & \ $[\textrm{free}\ op, \varF{src}{\order{d}}, \varI{dest}$ & $|$ & $\varI{ys}]$ \\[-0.2em]
+    \lstinline|      (op, dest, src)|& \multicolumn{3}{r}{where $\order{d} \in \{ 0, 1\} $} \\
+    \lstinline[mathescape]|ys = fold (op, xs)|
+      & $[\textrm{free}\ op, \varF{xs}{\order{d}}$ & $|$ & $\varF{ys}{\order{d}}]$ \\
+    \lstinline[mathescape]|ys = scanl (op, xs)|
+      & $[\textrm{free}\ op, \varF{xs}{0}$ & $|$ & $\varF{ys}{0}]$ \\
+    \lstinline[mathescape]|ys = scanr (op, xs)|
+      & $[\textrm{free}\ op, \varF{xs}{1}$ & $|$ & $\varF{ys}{1}]$ \\
+    \lstinline[mathescape]|ys = force (xs)|
+      & $[\varI{xs}$ & $|$ & $\varI{ys}]$ \\
+  \hline
+\end{tabular}
+}
+\label{table:singleton-clusters}
+\end{table}

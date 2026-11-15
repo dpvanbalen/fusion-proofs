@@ -1,0 +1,214 @@
+\section{Integer Linear Programming Formulation}\label{sec:ilp}
+Since our fusion approach offers significantly more options compared to most others, it also means that the
+solution space is much larger, and simple heuristics are not sufficient. Therefore, we turn to Integer Linear Programming (ILP) to find the best clustering.
+% As we have seen in the case of @complex@, there can be many fusion clusterings which are \emph{locally optimal}, in the sense that we cannot fuse any pair of clusters without splitting a cluster up first.
+% The algorithmical problem of finding such a locally optimal clustering is quite easy, but finding the best such clustering (given some metric, such as minimising the number of clusters or the number of memory reads and writes) is computationally expensive.
+% In fact, this is an NP-complete problem \cite{maximizingparallelism}, and for this reason we use an Integer Linear Programming (ILP) solution based on previous work to solve it \cite{ILP, amosILP}. 
+
+
+% Before we formalise our approach, we have a look at the \emph{data dependence graph} of a program.
+% Figure \ref{fig:clusterings} contains a visual representation of the data dependence graph of @scatterExample@, as well as the two clusterings mentioned in the previous paragraph.
+% In this graph, every node represents either an array combinator, or a separate graph (see the paragraph on control flow in Section~\ref{ssec:ilp}), and every edge represents a data dependency between two nodes, imposed by an array value. Each value may result in multiple edges, all originating from the node which creates it, pointing at each node that consumes it.
+% The doubled arrows indicate an \textit{infusible edge}:
+% This is a data dependence that cannot be fused over. 
+% These often arise from indexing, as we can only read an element from an array
+% that is fully computed, but in this case it represents a property of
+% @reduce-by-index@: it cannot fuse with the producer of its target array, as a
+% @reduce-by-index@ may not read and/or write to all elements in the target array,
+% while some elements may be updated multiple times.
+% The single arrows indicate \emph{fusible} edges:
+% @as@ can be computed either in an earlier cluster than @cs@, or in the same cluster as @cs@ (in which case they are fused).
+% The @force@ combinator translates to infusible edges between the producer of the argument and all consumers of its result.
+
+% Let us now have a more systematic look at the analysis that underlies the program transformations in our fusion system.
+% As the first step, we extract the data dependence graph and any additional
+% constraints on fusion from the program. Then,
+% we formulate the fusion problem as an Integer Linear Program (ILP), solve it, and interpret this solution as a
+% partitioning of all array combinators into clusters.
+Our Integer Linear Programming formulation is based on existing work by Megiddo~\cite{ILP} and Darte~\cite{darte2002new}. 
+We use the original formulation with minor adaptations to support a large part of \IR\ in Section~\ref{ssec:graphandconstraints},
+and present our main contribution, the support for @gather@ and similar operations, in Section~\ref{sec:gatherilp}.
+
+\subsection{Data Dependence Graph and Fusion Constraints}\label{ssec:graphandconstraints}
+
+% \footnote{https://github.com/dpvanbalen/accelerate/blob/new-pipeline/src/Data/Array/Accelerate/Trafo/Partitioning/ILP/Graph.hs} and \footnote{https://github.com/dpvanbalen/accelerate/blob/useIdx/src/Data/Array/Accelerate/Trafo/NewFusion/Solver.hs} and \footnote{https://github.com/dpvanbalen/accelerate-llvm/blob/9c2c32d9269ca5caba771601901dfe4b5d681b45/accelerate-llvm-native/src/Data/Array/Accelerate/LLVM/Native/Operation.hs}
+Building the data dependence graph for a program is pretty straightforward: we keep track of the source of each array
+in the environment, and whenever it is used by a combinator, we add a fusible or infusible edge between the source label and the consumer
+label.
+A @force@ does not produce a new node, but adds an infusible edge between its argument and all its consumers.
+
+\paragraph{Graph representation.} A graph $(n, N, F, I)$ is represented by the number of nodes $n$, the set of its node names $N$, fusible
+edges $F \subset N \times N$ and infusible edges $I \subset N \times N$. The graphs in Figure~\ref{fig:clusterings} are visual representations of the following graph:
+\begin{align*}
+  n&=4,\\
+  N&=\{\textit{xs}, \textit{as},\textit{bs},\textit{result}\},\\
+  F&=\{(\textit{as},\textit{result})\},\\
+  I&=\{(\textit{xs},\textit{as}),(\textit{xs},\textit{bs}),(\textit{bs},\textit{result})\}.
+\end{align*}
+
+The clustering, that is, assignment of combinators to clusters, of a given graph is visualised using ellipses, and characterised by the mapping $\pi$ of
+nodes to cluster number, where $\pi_a \in \mathbb{N}$ for $a \in N$ denotes the number of the cluster that combinator $a$ is assigned to. The clusters are executed in the ascending order of their cluster numbers. 
+% A valid
+% clustering should observe the following constraints:
+
+% \begin{enumerate}[leftmargin=*]
+% \item We want at most as many clusters as we have combinators in the graph
+% \item If a combinator depends on results from another combinator, than the former combinator's cluster number should be
+%   less or equal to that of the latter. That is, the numbers of the clusters should reflect the data dependencies
+% \end{enumerate}
+Additionally, nodes can only be in the same cluster if they are not connected via an infusible edge. 
+To express these constraints, we need a second variable type in our cluster characterisation: 
+$x_{ab}$ which is $0$ if combinators $a$ and $b$ are fused, i.e. if they are in the same cluster, and $1$ otherwise.
+\begin{enumerate}
+\item[(3)] $x_{ab}$ is a natural number between $0$ and $1$.
+\item[(4)] $x_{ab}$ is $1$ if $(a, b) \in I$.
+\item[(5)] $x_{ab}$ is $0$ if $a$ and $b$ are in the same cluster. 
+\end{enumerate}
+The requirements correspond to the following contraints:
+\begin{align}
+   {0 \leq \pi_a \leq n}{\quad}{}\\
+   {\pi_a \leq \pi_b}{\quad}{(a,b)\in F \cup I}\label{superfluous} \\
+   {0 \leq x_{ab}\leq 1}{\quad}{(a,b)\in F}\\
+   {x_{ab}=1}{\quad}{(a,b)\in I}\\
+   {x_{ab} \leq \pi_b - \pi_a \leq n \cdot x_{ab}}{\quad}{(a,b)\in F \cup I}\label{implies}
+\end{align}
+Note that Constraint~\ref{superfluous} is implied by Constraint~\ref{implies}, so we do not need to include it in our ILP.\@
+These constraints over two categories of variables are enough to translate our data flow graphs into an ILP solution space,
+but in order to support our array combinators and intended cost functions, we need more variables and constraints:
+The variable $m_a$ denotes whether the array $a$ is completely fused away, or \emph{manifest}.
+We choose 0 to mean \emph{manifest}, and 1 to mean \emph{fused away}.
+An array can only be fused away if all its outgoing edges are fused over.
+\begin{align}
+  {x_{ab} \leq 1 - m_a}\\
+  {0 \leq m_a \leq 1}
+\end{align}
+For each @scatter@, we add a constraint that the incoming edge from the \emph{destination} array is infusible (note: not for the \emph{source} array), and we make all outgoing edges (accesses to the destination array after the @scatter@) infusible too.
+We also add a constraint that all other uses of the destination array need to be in earlier clusters than the @scatter@,
+to accomodate for the destructive update.
+\begin{align}
+  {x_{ij}=1}{\quad}{j \in \textit{scatter}}\\
+  {\pi_i < \pi_j}{\quad}{(d,i)\in F \cup I, j = \textit{scatter(op,src,d)}}
+\end{align}
+
+
+
+% We use two primary sets of variables to model our search space.
+% The numeric variable $\pi_i$ represents the index of the cluster that combinator $i$ is assigned to, and the binary variable $x_{ij}$ (for each edge $(i,j)$) is equal to 0 if and only if combinators $i$ and $j$ are in the same cluster, and 1 otherwise.
+% Additionaly, we add $c_i$ variables, which are 0 if and only if the array $i$ is completely fused away~\cite{amosILP}.
+
+% In our @scatterExample@, we get the numberic variables $\pi_{as}$, $\pi_{bs}$, $\pi_{r}$ and $\pi_{xs}$ for the three combinators and the input, the binary variables $x_{xs,as}$,$x_{xs,bs}$, $x_{as,r}$ and $x_{bs,r}$ for the edges, and finally the binary variables $c_{xs}$, $c_{as}$, $c_{bs}$ and $c_r$ for each array.
+
+% \paragraph{Constraints}
+% These variables are restricted to feasible solutions using the following constraints:
+% If there is a data dependence edge $(i,j)$, we restrict $\pi_i \leq \pi_j$. This means that either $i$ and $j$ are fused, or $i$ will be in an earlier cluster than $j$.
+% Furthermore, we want $\pi_i = \pi_j$ if and only if $x_{ij}=0$.
+% This is enforced by the constraints $x_{ij} \leq \pi_j - \pi_i \leq n \cdot x_{ij}$, where $n$ is an upper bound on the number of clusters.
+% Infusible edges $(i,j)$, such as those implied by array indexing, correspond to constraints $x_{ij}=1$.
+% Each variable $c_i$ can only be 0 if all outgoing edges from $i$ are fused:
+% $c_i \leq x_{ij}$ for each edge $(i,j)$.
+% The output arrays of the program cannot be fused away, so we constrain their $c$ variables to 1.
+
+% In total, this is our ILP formulation so far:
+% \newtheorem{formulation}{Formulation}
+% \begin{formulation}
+%   \begin{mini*}|l|
+% 	  {x,\pi,c}{\text{cost function}}{}{}
+% 	  \addConstraint{\pi_i \leq \pi_j}{\quad}{(i,j)\in F \cup I}
+%     \addConstraint{x_{ij} \leq \pi_j - \pi_i \leq n \cdot x_{ij}}{\quad}{(i,j)\in F \cup I}
+%     % \addConstraint{x_{ij} \leq c_i}{\quad}{(i,j)\in F \cup I}
+%     \addConstraint{0 \leq x_{ij}\leq 1}{\quad}{(i,j)\in F}
+%     \addConstraint{x_{ij}=1}{\quad}{(i,j)\in I}
+%     % \addConstraint{0 \leq c_i \leq 1}{\quad}{}
+%     \addConstraint{0 \leq \pi_i \leq n}{\quad}{}
+%   \end{mini*}
+% \end{formulation}
+
+
+
+\paragraph{Cost function} 
+Next, we need to determine a cost function and express it in terms of constraints, such that the ILP solver can
+find the optimal partitioning with respect to this metric. Finding the most suitable cost function for a specific
+architecture and purpose is out of scope for this paper. 
+Our focus is instead on modelling the set of valid partitionings as an ILP.\@
+% Finally, the cost function computes the value of a clustering.
+% This is our target, as the ILP solver will find the solution with the smallest cost that fits the constraints.
+% In this paper we do not focus on finding the best cost function, which depends on factors such as the target hardware, the programming domain, and even whether one wants to optimise for execution time or other factors, such as memory usage or energy consumption.
+% Instead, the value of this paper lies in modelling the entire search space with linear constraints. 
+To demonstrate the versatility of our approach, we have implemented five
+different cost functions that
+(a) minimise the number of clusters;
+(b) maximise the number of fused edges;
+(c) maximise the number of intermediate arrays which can be fused; and
+(d) minimise the amount of memory read and written (assuming, for simplicity, that each array has the same size). Other
+factors, such as the number of registers required or how well the cache is utilised, could also be considered.
+For the cost functions we have implemented, this corresponds to:
+
+\begin{enumerate}[leftmargin=*,label=(\alph*)]
+ \item Minimize the number of clusters: we add a variable $\pi_{\max}$ and minimize it, adding the constraint:
+      \begin{align}
+      \forall a. \pi_a \leq \pi_{\max}
+      \end{align}
+% This is not accurate, as we discuss later, but we also don't expect this measure to be very useful.
+% Accurately measuring the number of clusters would require a quadratically-sized ILP. 
+
+\item Maximising the number of fused edges: Minimise the sum of all $x$ variables.
+
+\item Maximising the number of intermediate arrays removed by fusion, which minimises the number of writes. This means maximising the sum of all $m_a$ variables.
+
+\item Minimise the number of memory reads: This is tricky to measure due to horizontal fusion.
+To appropriately measure the number of array accesses, we need to add a number of constraints that is quadratic in the \emph{fusible out-degree} of our data dependence graph.
+Note that being quadratic in the \emph{out-degree} is much better than being quadratic in the total size, because in practice programs will rarely have arrays with a large number of outgoing fusible edges. 
+These variables group the consumers of each array on the cluster in which the array is consumed, and a variable similar to $\pi_{\max}$ counts the number of times the array is read from. Finally, we minimize sum of these values over all arrays.
+
+\item Minimizing the number of memory reads and writes: Here, we simply minimize the sum of the previous cost function minus the one before it. Any linear combination of valid cost functions is allowed.
+\end{enumerate}
+
+
+% Writing a good cost function is not only an open research problem, but also tricky.
+% For example, the cost function proposed in Fusing Filters with Integer Linear Programming \cite{amosILP} attempts to minimise the number of clusters by simply minimising the number of pairs of unfused operations.
+% This not only involves a quadratically sized ILP formulation, but it is also not correct.
+% Example: Three clusters with 1, 1, and 8 operations each have 34 unfused pairs, whereas two clusters with 5 and 5 operations each have 40 such pairs.
+
+
+\paragraph{Control flow}
+The formulation by Megiddo and Sarkar~\cite{ILP} assumes a program without any conditional control flow.
+For our language we treat constructs such as array-level conditionals and loops
+as a single node that cannot fuse with any other nodes, and construct a separate
+ILP for each contained code block, since the fusion choices we make within a branch of a conditional are completely independent of the fusion choices outside of it.
+Some extensions to this system, such as keeping track of the number of uses of arrays (compile-time reference counting) to be able to perform certain operations in-place, would require these ILPs to be combined.
+This is not a problem, we just need to rename the variables, append the constraints, and sum the cost functions.
+
+\paragraph{Gather}
+In the coming subsections, we will see that the current formulation is not yet enough to model the search space for programs with @gather@, and we will add new variables and constraints to address the problems that arise.
+
+
+\paragraph{Performance and correctness}
+Megiddo and Sarkar described two equivalent ILP formulations, a naive version and a simplified one which is linear in the size of the data dependence graph~\cite{ILP}. 
+The naive version has a quadratic numer of variables and a cubic number of constraints (in the size of the data dependence graph).
+
+This linear formulation, which we have described above, is much more suitable for a compiler, but it also comes with a
+downside, as it provides no way to force all combinators in a cluster to be related: it may result in multiple
+completely independent loops placed in one cluster, which might not even have the same iteration size.  This is not
+sound, but it can easily be fixed by splitting these clusters after the ILP.
+This is done by considering the set of all nodes in the cluster as well as their \emph{parents} in the data flow graph, partitioning that set into \emph{connected components}, and then discarding the added parents again. These parents are required to retain \emph{horizontal fusion}.
+Unfortunately, this makes any cost function which uses the \emph{number of clusters} as a measure worse, as it optimises for an imaginary target.
+In practice, we do not expect this to be a big problem, as other factors (such as memory) should be much more relevant for predicting the true cost of a partitioning.
+
+We've shown some example linear-sized cost functions above, 
+but in situations where an ILP that is quadratic in the size of the data dependence graph is feasible, 
+it is possible to take even more factors into consideration.
+For example, we could constrain the number of registers that a cluster is allowed to use, or correctly count the number of clusters.
+Currently, our ILP solve times are very reasonable (see Section~\ref{sec:benchmarks}), so this bump in complexity might be a reasonable trade-off, especially for applications where programs are small, their runtime is large, or they are run much more often than they are compiled.
+
+To ensure that each cluster has a single iteration size, we use the data dependence graph again, considering only the fusible edges.
+We add all the parent nodes of each node in the cluster, separate the resulting graph into connected components, and then remove these parent nodes again.
+The combinators in each resulting cluster are all connected by a path of fusible edges, either within the cluster or through a common input, which is enough to ensure that the iteration sizes match up.
+The presence of @gather@ complicates this step to some extent: rather than adding each parent node directly, they have
+to be be added once for every \emph{order} they are read in.
+
+\paragraph{Possible extensions}
+We can easily adapt the cost function to consider other factors which influence the choice of fusion clusters.
+For example, duplicating work (instead of storing the result), performing destructive or in-place updates, and re-using memory, are potent optimisation techniques which can be enabled or prevented depending on the partitioning.
+This means that ideally, we should not have separate passes for these optimisations before or after our fusion pass, but instead incorporate them into our ILP formulation.
+
+\input{ilp/backpermute}

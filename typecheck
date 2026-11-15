@@ -1,1 +1,17 @@
+#!/bin/sh
+set -eu
+
+# fusion.agda imports the example, which transitively typechecks every module.
 LC_ALL=C.UTF-8 LANG=C.UTF-8 agda --library-file=./libraries fusion.agda
+
+printf '\nExplicit Agda holes:\n'
+if grep -R -n -F '{!!}' fusion.agda Fusion; then
+  :
+else
+  status=$?
+  if [ "$status" -eq 1 ]; then
+    printf '  none\n'
+  else
+    exit "$status"
+  fi
+fi

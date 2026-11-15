@@ -1,0 +1,22 @@
+\section{Fusion}\label{sec:fusion}
+
+% We view fusion as a clustering of several combinators into a single \emph{cluster}.
+% Such a cluster can be translated into imperative code that has only one top-level loop, recursively containing at most one loop at each depth.
+Our fusion groups those array computations which can be executed together in one single loop into clusters.
+In this section, we describe how the different array computations in such a cluster can be fused. 
+Each cluster is either a single operation, or a fused combinaton of two clusters. 
+The different arrays in a cluster may be fused differently, e.g.\ some may be fused horizontally, and some may not be fused at all.
+This is made explicit in the merge operation, which formalizes the ways two clusters can be combined based on the data flow.
+In Section~\ref{sec:ilp}, we formulate ILP constraints that exactly match the options described here.
+A program transformation to accomplish this fusion analysis, out of scope for this paper, may also be defined in terms of such binary merges.
+%Note that this section does not describe a greedy algorithm, it just omits the decision procedure (such as the ILP formulation in the next section) that combines these binary merges into a global clustering algorithm.
+% This approach can be used iteratively to combine a set of array combinators into a single cluster.
+% The formalization in this section is the basis of our program transformation (to be published later) which accompanies the analysis in this paper.
+% Even though we don't discuss generating fused code in this paper, we need to know the properties of clusterings that can be compiled into fused code in order to model this search space.
+% For the purposes of data flow, the important characteristics of an operation or a cluster of operations are the sets of arrays that it reads from and/or writes to, so that is how we'll represent these clusters in these subsections.
+
+% \input{clustering/diagonal}
+\input{clustering/singletons}
+\input{clustering/inference-rules}
+\input{clustering/gather}
+\input{clustering/problem}

@@ -1,0 +1,21 @@
+\section{Conclusions and Future Work}
+In this paper we describe an extension to existing ILP-based fusion algorithms, which focusses on the common data-parallel array combinators.
+This formulation relies entirely on the static properties of the array combinators themselves.
+For example, we do not infer any structure in manual index computations.
+The biggest contribution is the encoding of the rules surrounding @gather@-like combinators in linear constraints, which require us to consider the \emph{order} in which each array is produced and consumed.
+
+Our fusion method does not consider partionings which lead to a duplication of work. In approaches without diagonal
+fusion, this generally prevents fusion of arrays used more than once altogether. In our approach, in contrast, it will
+fuse. However, duplicating work is in some cases still worthwhile, since it may enable vertically fusing a combinator into two separate
+clusters, and thereby reduce memory consumption.  We plan to extend to this work with consideration 
+for work duplication. 
+% As a second direction for future work, we also want to make the ILP aware of the
+% possibility of in-place or destructive updates.  When an array is consumed by an operation in a cluster and it has no
+% other references, we can reuse its memory for an output of the same cluster.  The clustering choice directly influences
+% possibilities for this optimisation, so it would be best to actively consider them in the ILP.
+
+Finally, but perhaps most crucially, we have not attempted to find an optimal cost function for any hardware yet.
+It is a strength of this method that we are able to support any metric, and it is possible that one should use a
+different cost function depending on the hardware and the objective (i.e.\ speed, energy efficiency, memory
+consumption). Nevertheless, our fusion system itself is useless without a good cost function.
+

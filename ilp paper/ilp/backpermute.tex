@@ -1,0 +1,137 @@
+
+\subsection{Variables and Constraints for Traversal Order}\label{sec:gatherilp}
+We can formalise the rules from Section~\ref{sec:gatherrules} using numeric variables $\order{d}^i_a$ and $\order{d}^o_a$ representing the order in which the input and output arrays of combinator $a$ are produced and consumed.
+These correspond with the annotations of the form $\varF{x}{\order{d}}$ from the cluster representation
+and are either zero, for a left-to-right traversal, one, for right-to-left, or the unique label of a @gather@.
+
+If an array produced by a combinator $a$ is not fused away (that is, $m_a = 0$), then $\order{d}^o_a$ has to be $0$ or $1$, to ensure
+that the entire array is filled:
+\begin{align}
+  {\order{d}^o_a \leq 1 + g \cdot m_a}{\quad}{}
+\end{align}
+Variable $g$ denotes the number of @gather@s in the program. This constraint allows $\order{d}^o_a$ to be the label of any @gather@ in the program if $m_a$ is one, since each label $\orderL$ is $1 < \orderL < g + 2$.
+We also require a constraint between the fusion variable $x_{ab}$, $\order{d}^o_a$, and $\order{d}^i_b$:
+If combinators $a$ and $b$ are fused (i.e., $x_{ab} = 0)$, then the order of the output array of $a$ should match the order of the input array of $b$:
+\begin{align}
+    {-(g+2)\cdot x_{ab}\leq \order{d}^o_a - \order{d}^a_b \leq (g+2) \cdot x_{ab}}{\quad}{(a,b) \in F}
+\end{align}
+If $a$ and $b$ are not fused, this constraint allows $\order{d}^o_a$ and $\order{d}^a_b$ to be any valid order,
+since orders are between zero and $g + 2$ and this constraint allows them to differ by $g+2$.
+
+All that remains to do is relating these variables to the other combinators.
+@generate@ can produce an array in any order.
+The combinators @scanl@ and @scanr@ can only produce and consume arrays in order
+$0$ or $1$, respectively.\@
+@map@, @gather@ and @fold@ can produce an array in any order, but we need to compute the order of their input depending on the output.
+For @map@, the order of the input is the same as the order of the output.
+The second input of a \lstinline[mathescape]{gather$_\orderL$}, the array of indices, is consumed in the same order as its output,
+while the first input is consumed in the order $\orderL$, the unique label of the gather.
+Finally, for @fold@s, we say that that input order has the same value as the output order.
+This stretches the intuition for our order variable, but is sound, and any other choice would prohibit either vertical fusion of a fold into a generate, or diagonal fusion of anything into a fold.
+\iffalse %this here is the meat of the "base (n+2)" concept
+For the first input of a @gather@, we can only choose the label of the combinator that creates the indices as the other of the input array when the order of the output is 0.
+Otherwise, we need to effectively encode a list of numbers, each between 1 and @n+2@, that reprent which @gather@s we have taken and in which order.
+To do this, we multiply the output order by $n+2$ and then add the label of the indices, plus two.
+For a different perspective, consider the orders in base $n+2$. 
+Now, this formula makes a digit-level list where each digit represents an array of indices, which is exactly the list we needed to encode in this number.
+In @gatherExample@ and Figure~\ref{fig:gatherExample}, we can see the reason for this construction.
+We can apply vertical fusion between @as@, @bs@ and @cs@ and between @ds@, @es@ and @fs@.
+On the other hand, the ILP prevents fusing @as@, @bs@, @cs@ and @ds@ over @xs@ without also fusing @fs@ into it.
+Let's call the label of @is1@ $x$ and the label of @is2@ $y$.
+
+\noindent\begin{minipage}[t][][t]{.5\linewidth}%
+\begin{python}
+def gatherExample   
+          (xs, is1, is2):
+    as = gather (is1, xs)      
+    bs = map (f, as)
+    cs = gather (is2, bs)
+    ds = gather (is1, xs)
+    es = map (g, ds)
+    fs = gather (is2, es)
+    res = zipWith (h, cs,fs)
+    return (res)
+\end{python}    
+\end{minipage}%
+\hfill%
+\noindent\begin{minipage}[t][][t]{.4\linewidth}%
+\begin{lstlisting}[style=c]
+for (i = 0;   
+     i < is2.size; 
+     i++) {
+  i2 = is2[i];     
+  i1 = is1[i2];
+  x  = xs[i1];
+  a  = x;
+  b  = f(a);
+  c  = b;
+  d  = x;
+  e  = g(d);
+  f  = e;
+  g  = h(c,f);
+  gs[i] = g;}
+\end{lstlisting}  
+\end{minipage}\\
+\begin{figure}[t]
+  \begin{tikzpicture}
+    \node (xs)  {@xs@};
+    \node (as)  [below of=xs, left  of=xs] {@as@};
+    \node (ds)  [below of=xs, right of=xs] {@ds@};
+    \node (bs)  [below of=as] {@bs@};
+    \node (es)  [below of=ds] {@es@};
+    \node (cs)  [below of=bs] {@cs@};
+    \node (fs)  [below of=es] {@fs@};
+    \node (zip) [below of=cs, right of=cs] {@zipWith h@};
+    \draw[-{Implies},double] (xs)  -- (as); % node [midway, fill=white] {hi};
+    \draw[-{Implies},double] (xs)  -- (ds);
+    \draw[->]                (as)  -- (bs);
+    \draw[->]                (bs)  -- (cs);
+    \draw[->]                (ds)  -- (es);
+    \draw[->]                (es)  -- (fs);
+    \draw[->]                (fs)  -- (zip);
+    \draw[->]                (cs)  -- (zip);
+    \node (is1) [below of=xs ] {@is1@};
+    \node (is2) [below of=is1] {@is2@};
+    \draw[-{Implies},double] (is1) -- (as);
+    \draw[-{Implies},double] (is1) -- (ds);
+    \draw[-{Implies},double] (is2) -- (cs);
+    \draw[-{Implies},double] (is2) -- (fs);
+  \end{tikzpicture}  
+  \caption{Data dependence graph for gatherExample}\label{fig:gatherExample}
+\end{figure}  
+The order of the @zipWith@ is 0, which means that the order of the input of @cs@ and @fs@ are both $y+2$, as are the orders of the outputs of the @map@s, the inputs of the @map@s, and the outputs of @as@ and @ds@.
+The inputs of @as@ and @ds@ are both $x+2+(n+2)\cdot (y+2)$, which means that we can fuse the entire example into a single loop without duplicating the memory access to @xs@.
+\fi
+% In that case, @as@ would still read from @xs@ in the order $x+2+(n+2)\cdot (y+2)$, whereas @ds@ reads from it in the order $x+2$, because the output of @ds@ is in order $0$.
+
+In total, we get the ILP formulation in Figure~\ref{form:final}.
+\begin{figure}
+\makeatchar
+$\begin{array}{@{}l@{}}
+\displaystyle \operatorname*{minimize}_{x,\pi,m,\order{d}^o,\order{d}^i}\ \text{\emph{cost function}}\\
+\text{subject to} \\[2pt]
+\begin{array}{@{}ll@{}}
+\pi_a \leq \pi_b                                        & (a,b)\in F \cup I, \\
+
+x_{ab} \leq \pi_b - \pi_a \leq n \cdot x_{ab}           & (a,b)\in F \cup I, \\
+x_{ab} \leq 1 - m_a                                     & (a,b)\in F \cup I, \\
+0 \leq x_{ab}\leq 1                                     & (a,b)\in F, \\
+x_{ab}=1                                                & (a,b)\in I, \\
+-(g + 2)\cdot x_{ab}\leq \order{d}^o_a - \order{d}^i_b  & (a,b) \in F, \\
+\order{d}^o_a - \order{d}^i_b\leq (g + 2) \cdot x_{ab}  & (a,b) \in F, \\
+\order{d}^o_a \leq 1 + g \cdot m_a                      &  \\
+0 \leq m_a \leq 1                                       &  \\
+0 \leq \pi_a \leq n                                     &  \\
+\order{d}^i_a = \order{d}^o_a = 0                       & a \in \textit{scanl}, \\
+\order{d}^i_a = \order{d}^o_a = 1                       & a \in \textit{scanr}, \\
+\order{d}^i_a = \order{d}^o_a                           & a \in \textit{map} \cup \textit{fold}, \\
+\order{d}^i_a = \orderL                                 & (a, \orderL) \in \textit{gather}, \\
+x_{ij}=1                                                & j \in \textit{scatter}, \\
+\pi_i < \pi_j                                           & j = \textit{scatter}(\hspace{-1pt}\textit{op},\textit{src},d),\\
+                                                        & (d,i)\in F \cup I
+\end{array}
+\end{array}$
+\makeatcode
+\caption{Total ILP formulation}\label{form:final}
+\end{figure}
+

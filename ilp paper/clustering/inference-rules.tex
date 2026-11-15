@@ -1,0 +1,84 @@
+\subsection{Fusion Inference Rules}\label{sec:inference}
+\begin{figure}
+\small
+{
+\makeatletter
+\setlength{\mpr@andskip}{1em}
+\begin{mathpar}
+  %      \inferrule[Vertical]      {     I \xlongrightarrow[\inv I_2 \to \inv O_2]{\inv I_1 \to \inv O_1}      O} {    I
+  %      \xlongrightarrow[   x{,}I_2 \to \inv O_2]{\inv I_1 \to    x{,}O_1}     O} \and
+\inferrule[Vertical]      {\defpremise{I_2}\fuse{\clus{I_1}{\invF{}O_1}}{\clus{\invF{}I_2}{O_2}}{\clus{I}{O}}}
+                          {\fuse{\clus{I_1}{  \varF{x}{\order{d}}{,}O_1}}{\clus{  \varF{x}{\order{d}}{,}I_2}{O_2}}{\clus{I}{O}}} \and
+\inferrule[Horizontal]    {\fuse{\clus{\invF{}I_1}{O_1}}{\clus{\invF{}I_2}{O_2}}{\clus{\invF{}I}{O}}}
+                          {\fuse{\clus{ \varF{x}{\order{d}}{,}I_1}{O_1}}{\clus{ \varF{x}{\order{d}}{,}I_2}{O_2}}{\clus{ \varF{x}{\order{d}}{,}I}{O}}} \\
+\inferrule[Diagonal]      {\defpremise{I_2}\fuse{\clus{I_1}{\invF{}O_1}}{\clus{\invF{}I_2}{O_2}}{\clus{I}{\invF{}O}}}
+                          {\fuse{\clus{I_1}{ \varF{x}{\order{d}}{,}O_1}}{\clus{ \varF{x}{\order{d}}{,}I_2}{O_2}}{\clus{I}{ \varF{x}{\order{d}}{,}O}}}   \and
+\inferrule[Empty]{\phantom{a}}
+                          {\fuse{\clus{\varnothing}{\varnothing}}{\clus{\varnothing}{\varnothing}}{\clus{\varnothing}{\varnothing}}} \hspace{20pt} \\ % matter of taste: this aligns Diagonal with Vertical
+\inferrule[IntroI1]       {\intropremise{O_2}\fuse{\clus{\inv{}I_1}{O_1}}{\clus{I_2}{O_2}}{\clus{\inv{}I}{O}}}
+                          {\fuse{\clus{  p{,}I_1}{O_1}}{\clus{I_2}{O_2}}{\clus{  p{,}I}{O}}} \and
+\inferrule[IntroI2]       {\intropremise{O_1}\fuse{\clus{I_1}{O_1}}{\clus{\inv{}I_2}{O_2}}{\clus{\inv{}I}{O}}}
+                          {\fuse{\clus{I_1}{O_1}}{\clus{  p{,}I_2}{O_2}}{\clus{  p{,}I}{O}}} \\
+\inferrule[IntroO1]       {\intropremise{I_2}\fuse{\clus{I_1}{\inv{}O_1}}{\clus{I_2}{O_2}}{\clus{I}{\inv{}O}}}
+                          {\fuse{\clus{I_1}{  p{,}O_1}}{\clus{I_2}{O_2}}{\clus{I}{  p{,}O}}} \and
+\inferrule[IntroO2]       {\intropremise{I_1}\fuse{\clus{I_1}{O_1}}{\clus{I_2}{\inv{}O_2}}{\clus{I}{\inv{}O}}}
+                          {\fuse{\clus{I_1}{O_1}}{\clus{I_2}{  p{,}O_2}}{\clus{I}{  p{,}O}}} \\
+\end{mathpar}
+\makeatother
+}
+\caption{Inference rules for fusing clusters}
+\label{fig:inferencerules}
+\end{figure}
+Based on the cluster representation we can now formalise how two clusters can be merged into a larger cluster.
+%
+The judgement:
+\[{\fuse{\clus{I_1}{O_1}}{\clus{I_2}{O_2}}{\clus{I}{O}}}\]
+states that fusing cluster $\clus{I_1}{O_1}$ with $\clus{I_2}{O_2}$ results in the new cluster $\clus{I}{O}$.
+
+We illustrate the rules listed in Figure~\ref{fig:inferencerules} with an example. Consider the fusion of clusters
+$\clus{\varF{x}{\order{d}}}{\varF{y}{\order{d}}}$ and $\clus{
+  \varF{x}{\order{d}}{,}\varF{y}{\order{d}}}{\varF{z}{\order{d}}}$, corresponding to
+@y = map f x@ and @z = zipWith g x y@.
+They can be fused in a single cluster represented as $\clus{\varF{x}{\order{d}}}{\varF{z}{\order{d}}}$, where
+$x$ is shared horizontally, $y$ is fused vertically, and $z$ via \textsc{IntroO2}.
+All three arrays are consumed and produced in the same order $\order{d}$.
+%We will discuss the implications of these orders later in Section~\ref{sec:gatherrules}.
+% For example, horizontal fusion of clusters $u \to v$ and $x \to y$ results in $u,x \to v,y$. Fusing this cluster
+% vertically with $y \to z$ results in  $u,x \to v,z$.  
+
+
+%Instead, we say that we fuse two loops, and assign a class of fusion (e.g. \textsc{Horizontal}) \emph{for each array argument}.
+
+% We describe our loops purely in terms of their input and output array arguments, represented as sets, and ignore all other properties in this section. 
+% Figure \ref{fig:inferencerules} describes the inference rules for our fused loops. 
+% In these rules, we fuse two loops that both have a set of input arrays ($I_1$ and $I_2$ respectively) and a set of output arrays ($O_1$ and $O_2$), resulting in a fused loop with input arrays $I$ and output arrays $O$.
+
+Our fusion rules are not symmetric: vertical and diagonal fusion can only occur
+between an output of the first cluster and an input of the second cluster. 
+This asymmetry reflects the behaviour of fusing imperative loops by concatenating their bodies: 
+the top half of the resulting loop cannot use results produced by the bottom half.
+% This set of inference rules also does not describe an algorithm, as in some contexts multiple
+% rules can be applied. 
+
+% in order to produce the identified cluster.
+
+%In the \textsc{Empty} case, fusing two clusters with no arguments yields a cluster with no arguments. 
+The inductive rules describe different fusion classes: 
+\begin{itemize}[leftmargin=*]
+    \item \textsc{Vertical} describes one output $x$ from $O_1$ being streamed into an input $x$ from $I_2$.
+    Note that the argument set of the resulting cluster has no mention of $x$: it is completely fused away.
+    \item \textsc{Horizontal} describes the input $x$ being shared between the two clusters. 
+    The resulting cluster only reads $x$ once. 
+    \item \textsc{Diagonal} mirrors \textsc{Vertical}, just like its informal description did. 
+    The only difference is the resulting argument list: $x$ is preserved, not fused away.
+\item \textsc{Empty} covers the base case, the fusion of two empty clusters.
+    \item The remaining \textsc{Intro} cases are required for the trivial independent fusion where one cluster has an input or output argument that is completely independent of the other cluster. 
+    This argument is preserved by fusion.
+\end{itemize}
+In some of these rules we have extra constraints on the absence of the array we add in the sets in the premise.
+For \textsc{Vertical} and \textsc{Diagonal}, these constraints prevent us from fusing over an array when it is also read from in a different order.
+For the \textsc{Intro} rules, we are preventing one array from being both the input and the output of a single cluster.
+We use the notations $x \not \sqin A$ and $\varF{x}{\order{d}} \not \sqin A$ to mean $\forall{\order{d}_1}.\ x,\varF{x}{\order{d}_1} \not \in A$.
+The given constraints are sufficient to show that $x \not \sqin$ any of the sets in the premises, assuming that no array can ever be both the input and output of the same cluster.
+
+% In the latter case, $p \not \in A$ is shorthand that means that the array $p$, whether or not it is introduced with an order annotation, can not appear in set $A$ in any order.

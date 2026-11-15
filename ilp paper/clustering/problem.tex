@@ -1,0 +1,55 @@
+\subsection{Optimal Clustering}
+In the examples we looked at so far, the optimal fusion outcome was clear, as it was always possible to reduce the program to one
+single traversal. 
+This is different in the program below:
+\begin{python}
+def scatterExample (xs):
+  as = map (lamx : (x*2, x), xs)
+  bs = map (+1, xs)
+  result = scatter (+, bs, as)
+  return result
+\end{python}
+Here, the array @bs@ has to be fully computed in a loop before @scatter@ can start. 
+This is reflected by the representation of @scatter@, $\clus{\varF{as}{0},\varI{bs}}{\varI{result}}$: 
+variable $bs$ is not annotated with an order, hence it cannot be fused.
+It is possible to fuse the computation of @as@ with @bs@, as they both
+iterate over the same array, and fusing these loops would eliminate one read for each element of @xs@.
+Alternatively, we can fuse the computation of @as@ into the @scatter@ computation, and thereby save a read
+and a write for each element of @as@ while eliminating the intermediate array entirely. In this example, we only have two
+options, and the second is clearly preferable, but in general finding the optimal partitioning is NP-hard~\cite{ILP}.
+
+% It is possible to fuse the loops that generate @as@ and @bs@, and the loops that generate @cs@ and @ds@.
+% Instead, another option would be to fuse the loops that generate @bs@ and @ds@ (or, symmetrically, the loops that generate @as@ and @cs@).
+% With this choice, no more fusion is possible:
+% The loop for @as@ has to occur in a cluster strictly earlier than the loop for @ds@, as the loop for @ds@ indexes into @as@, and the same goes for @bs@ and @cs@.
+
+\input{ilp/tikz-dependence-graph}
+
+Fusion is the process of placing the array operations in an ordered sequence of clusters. A cluster is defined as
+previously discussed, and the sequence of clusters has to adhere to the following rules:
+\begin{itemize}
+  \item For each cluster, all orders on output arrays have to be either zero or one. This ensures that every element is computed.
+  \item For each merge of two clusters, at least one array has to be fused via \textsc{Horizontal}, \textsc{Vertical} or \textsc{Diagonal}. This ensures that we don't fuse loops with different iteration sizes.
+  \item The relative order among operations needs to be preserved: if operation $a$ has $xs$ as output and $b$ has $xs$
+    as input, then the cluster of $a$ has to come before, or be the same as, the cluster of $b$.
+  \item The \emph{temporal uniqueness} of @scatter@ needs to be preserved: If a cluster $a$ contains 
+    @scatter(op, src, dest)@, then all other uses of @dest@ have to come before cluster $a$.
+\end{itemize}
+
+If the array program is a simple sequence of array combinators, without conditionals and loops, then ``comes before'' means that one operation occurs before the other operation in that sequence.
+If the program does have control flow, then the ``comes before'' relation is given by the control flow graph.
+
+Figure~\ref{fig:clusterings} shows the data dependence graph of \\@scatterExample@, and two possible clusterings. Every node
+represents either the result of the application of an array combinator (denoted by the variable name its result is bound
+to), or a separate graph (see the paragraph on control flow in Section~\ref{ssec:graphandconstraints}). Every edge represents a data
+dependency between two nodes, imposed by an array value. Each value may result in multiple edges, all originating from
+the node which creates it, pointing at each node that consumes it.  Double arrows indicate an \textit{infusible edge},
+that is, a dependecy on a computation which we cannot fuse into the subsequent computation, as the array has to be fully
+present before it starts. Aside from @scatter@, the edges from the computation of the input array are also infusible,
+since we do not have access to it here. To maximise fusion, the definition of @scatterExample@ can be inlined at its
+caller.  Infusible edges can also be caused by indexing into an array, the @force@ combinator, foreign functions or
+array-level control flow, such as conditionals and while-loops. Single arrows indicate \emph{fusible} edges: here, @as@
+can be computed either in an earlier cluster than @cs@, or in the same cluster as @cs@ (in which case they are fused).
+
+Fusion should find the best clustering, according to some cost metric. In this work, we base the cost on the number of clusters, the number of fused inputs and outputs, the number of intermediate arrays and/or the number of memory reads and writes.
+We ignore the sizes and rank of these arrays, for simplicity and because Accelerate does not have static array sizes, but note that these could only improve our cost metrics.

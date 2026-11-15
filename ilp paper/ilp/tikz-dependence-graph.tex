@@ -1,0 +1,34 @@
+\begin{figure}[t]
+    \begin{tikzpicture}
+        \node (xs1)                               {xs\vphantom{abxresult}};
+        \node (as1)  [below of=xs1, left  of=xs1] {as\vphantom{abxresult}};
+        \node (bs1)  [below of=xs1, right of=xs1] {bs\vphantom{abxresult}};
+        \node (res1) [below of=as1, right of=as1] {result\vphantom{abxresult}};
+        \draw[-{Implies},double]                (xs1) -- (as1);
+        \draw[-{Implies},double]                (xs1) -- (bs1);
+        \draw[->]                (as1) -- (res1);
+        \draw[-{Implies},double] (bs1) -- (res1);
+        
+        \draw (0, -1.02) circle [x radius=1.3, y radius=0.3];
+        \draw (0, -2.02) circle [x radius=0.6, y radius=0.25];
+        
+        \node (spacing1) [right of=xs1] {};
+        \node (spacing2) [right of=spacing1] {};
+        \node (spacing3) [right of=spacing2] {};
+        
+        \node (xs2)  [right of=spacing3]          {xs\vphantom{abxresult}};
+        \node (as2)  [below of=xs2, left  of=xs2] {as\vphantom{abxresult}};
+        \node (bs2)  [below of=xs2, right of=xs2] {bs\vphantom{abxresult}};
+        \node (res2) [below of=as2, right of=as2] {result\vphantom{abxresult}};
+        \draw[-{Implies},double]                (xs2) -- (as2);
+        \draw[-{Implies},double]                (xs2) -- (bs2);
+        \draw[->]                (as2) -- (res2);
+        \draw[-{Implies},double] (bs2) -- (res2);
+        
+        \begin{scope}[rotate around={135:(3.6,-1.5)}]
+            \draw (3.6,-1.5) circle [x radius=1.1, y radius=0.7];
+        \end{scope}
+        \draw (5, -1) circle [x radius=0.3, y radius=0.3];
+    \end{tikzpicture}
+    \caption{Possible clusterings of the function \lstinline{scatterExample}}\label{fig:clusterings}
+\end{figure}

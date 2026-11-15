@@ -1,0 +1,200 @@
+\subsection{Traversal-Order Sensitive Fusion}\label{sec:gatherrules}
+% TODO: delete or move
+% As we have described before, the definition of @gather@ we work with takes an array of indices @is@ and an array of values @xs@, and is denotationally equivalent to @map (\i -> xs!i) is@.
+% The only difference between this @map@ and @gather@ is our ability to fuse either or both input arrays into @gather@, whereas the indexing in the @map@ equivalent prevents it from fusing along @xs@.
+% An alternative version called @backpermute@ takes three arguments: a size @s@, a permutation function @f@ and an array of values @xs@. 
+% This version can be expressed in terms of @gather@, using @generate s f@ as the array of indices: this translation shows that programs using @gather@ are \emph{at least as fusible} as the same programs using @backpermute@.
+% The choice for @gather@ over @backpermute@ complicates the material in this section, but allows us to optimally fuse strictly more programs.
+As we can see in Table~\ref{table:singleton-clusters}, some combinators in \IR, like @map@, can take arrays of any traversal
+order $\order{d}$ as input, and produce the output in the same order. Others impose a particular order, such as @scanl@, @scanr@, and @gather@
+on its second argument.
+Horizontal, vertical and diagonal fusion rules are only applicable if the orders match. 
+
+% Several operations impose constraints on the order in which arrays are traversed, and fusion should adhere to these constraints. In our \IR \ language, these operations are @scanl@, @scanr@ and @gather@. We model this by annotating each variable in the input and output of a cluster with an \textit{order} variable. An order is either zero, for a left-to-right traversal, one, for right-to-left, or the unique label of a @gather@ (which is larger than one). In the clustering judgement, $\fuse{\clus{I_1}{O_1}}{\clus{I_2}{O_2}}{\clus{I}{O}}$ the inputs and outputs are changed to sets of variables paired with their traversal order.
+
+% Scans must be executed in a fixed traversal order. Recall that scans in \IR\ are sequential in their innermost dimension, and parallel scans can be implemented in terms of these sequential scans (Section~\ref{sec:language}).
+% A @scanl@ operates from left to right and thus requires that the input and output have order zero. Similarly a @scanr@
+% requires that these are one. 
+
+For instance, @y = scanl (+) x@ cannot be fused horizontally with @z = scanr (+) x@: these operations are represented as
+singleton clusters $\clus{\varF{x}{0}}{\varF{y}{0}}$
+and $\clus{\varF{x}{1}}{\varF{z}{1}}$, and the rule for horizontal fusion is not applicable here.
+They can, however, be fused independently (as two separate traversals over $x$ in a single loop).
+
+Let us now look at how @gather@ affects fusion, in which cases it can be fused, and what happens to the iteration
+structure. Vertically or diagonally fusing @gather@ \emph{before} other combinators is similar to any other combinator,
+but fusing vertically or diagonally \emph{after} another combinator, or fusing horizontally, is more complex, as we will show
+in the following examples.
+
+% A @gather@ sets its label as the traversal order of the input:
+% \lstinline[mathescape]{y = gather$_\orderL$(i, x)}
+% becomes a cluster of the form $[(i, \order{d}), (x, \orderL) | (y, \order{d})]$.
+
+
+% All the output variables in the top-level cluster should have order zero or one. Sub-clusters may have other orders to
+% enable vertical fusion with @gather@. The rules for fusing two clusters (Figure~\ref{fig:inferencerules}) don't
+% require changes. 
+
+Consider the function @simple1@ below. We can generate a vertically fused loop computing @bs@, by pushing the index permutation through the @map@.
+On the left we show the program in our combinator-based intermediate language,
+and on the right the corresponding imperative loop (nest).
+
+\vspace{-10pt}\noindent\begin{minipage}[t][][t]{.35\linewidth}%
+\begin{python}
+def simple1 (is,xs):
+  as = map (f, xs)
+  bs = gather$_\orderL$ (is, as)
+  return bs
+\end{python}
+\end{minipage}%
+\hfill%
+\noindent\begin{minipage}[t][][t]{.5\linewidth}%
+\begin{lstlisting}[style=c]
+for j in 0..is.size {
+  i = is[j];
+  x = xs[i];
+  a = f(x);
+  b = a;
+  bs[j] = b; }
+\end{lstlisting}
+\end{minipage}\\
+In our notation, this cluster is represented as $\clus{\varF{\textit{is}}{0},
+\varF{\textit{xs}}{\orderL}}{\varF{\textit{bs}}{0}}$, choosing the order of @is@ to be $0$.
+By fusing the two computations into one loop, work might be duplicated, if  @is@ is larger than
+\textit{xs}. However, it may also save work if it is the other way around.
+
+This is an inherent effect of fusing @gather@-like combinators, where the elements of an input array may be used
+multiple times, or not at all. 
+In this paper, we ignore this difference, as not all array sizes are known at compile time.
+
+Fusion also works on two subsequent @gather@s:
+
+\vspace{-10pt}\noindent\begin{minipage}[t][][t]{.45\linewidth}%
+\begin{python}
+def simple2 (is1, is2, xs):
+  as = gather$_\glabel{1}$ (is1, xs)
+  bs = gather$_\glabel{2}$ (is2, as)
+  return bs
+\end{python}
+\end{minipage}%
+\hfill%
+\noindent\begin{minipage}[t][][t]{.4\linewidth}%
+\begin{lstlisting}[style=c]
+for i in
+    0..is2.size {
+  i2 = is2[i];
+  i1 = is1[i2];
+  x  = xs[i1];
+  a  = x;
+  b  = a;
+  bs[i] = b; }
+\end{lstlisting}
+\end{minipage}\\
+This is represented as $\clus{\varF{\textit{is2}}{0}, \varF{\textit{is1}}{\orderL_2}, \varF{\textit{xs}}{\orderL_1}}{\varF{\textit{bs}}{0}}$.
+Note that in @simple2@, we compute the indices in reverse order, before computing the combinators in their normal order.
+
+Now consider the function @simple3@, which only differs from @simple1@ in that the intermediate array @as@ is now part
+of the result, and cannot be fused away.  This looks like a classical example of \emph{diagonal fusion}. Looking at it
+more carefully, we can see that we cannot fuse it into a single loop:
+There is no guarantee that @is@ contains all indices of @as@, which means that the naive attempt below may not compute all elements of @as@.
+
+\vspace{-10pt}\noindent\begin{minipage}[t][][t]{.3\linewidth}%
+\begin{python}
+def simple3 (is, xs):
+  as = map (f, xs)
+  bs = gather$_\orderL$ (is, as)
+  return (as, bs)
+\end{python}
+\end{minipage}%
+\hfill%
+\noindent\begin{minipage}[t][][t]{.5\linewidth}%
+\begin{lstlisting}[style=c]
+for j in 0..is.size {
+  i = is[j];
+  x = xs[i];
+  a = f(x);
+  b = a;
+  as[i] = a;
+  bs[j] = b; }
+\end{lstlisting}
+\end{minipage}\\
+The corresponding cluster is $\clus{\varF{\textit{is}}{0}, \varF{\textit{xs}}{\orderL}}{\varF{\textit{as}}{\orderL},
+  \varF{\textit{bs}}{0}}$.
+
+We prevent this problem by putting one additional restriction on the top-level clusters: 
+we require all their output arrays to have order zero or one, guaranteeing that they are fully evaluated.
+This excludes the clustering above, as @as@ has the order $\orderL$.
+
+A @gather@'s index permutation can be pushed into @generate@ or through another @gather@, just as done with @map@. 
+The next example demonstrates that we can even do it
+with a multidimensional @fold@ (which folds over one dimension of the array):
+
+\vspace{-10pt}\noindent\begin{minipage}[t][][t]{.4\linewidth}%
+\begin{python}
+def simple4 (is, xs):
+  m,n = size xs
+  as = fold (f, xs)
+  bs = gather$_\orderL$ (is, as)
+  return bs
+\end{python}
+\end{minipage}%
+\hfill%
+\noindent\begin{minipage}[t][][t]{.5\linewidth}%
+\begin{lstlisting}[style=c]
+for i in 0..m {
+  i2 = is[i];
+  i3 = i2 * n;
+  a  = xs[i3];
+  for j in 1..n {
+    x = xs[i3+j];
+    a = f(a,x); }
+  b     = a;
+  bs[i] = b; }
+\end{lstlisting}
+\end{minipage}\\
+Here, @gather@ computes the output index for the @fold@, and
+then @fold@ loops over the corresponding input range.
+The fold cluster is represented as $\clus{\varF{\textit{xs}}{\order{d}}}{\varF{\textit{as}}{\order{d}}}$ and the gather as $\clus{\varF{\textit{is}}{\order{e}}, \varF{\textit{as}}{\orderL}}{\varF{\textit{bs}}{\order{e}}}$. By choosing $\order{d}$ as $\orderL$ and $\order{e}$ as $0$, this can be fused as $\clus{\varF{\textit{xs}}{\orderL}}{\varF{\textit{bs}}{0}}$.
+
+A @scan@, on the other hand, cannot be fused vertically before a @gather@, because the inherent data dependencies are present in the output too.
+
+Finally, we have \emph{horizontal fusion}, as in @simple5@, where @as@ and @bs@ are accessing @xs@ in a different \emph{order}, which means that they cannot share the array access.
+This does not mean that the resulting loops cannot be fused, because we can still compile it into a single loop by reading from @xs@ twice.
+A cost function should not treat this as horizontal fusion, because the array accesses are not shared.
+To avoid work duplication, they cannot both be fused with the producer of @xs@.
+
+\vspace{-10pt}\noindent\begin{minipage}[t][][t]{.44\linewidth}%
+\begin{python}[mathescape]
+def simple5 (is, xs):
+  as = map (g, xs)
+  bs = gather$_\orderL$ (is, xs)
+  cs = zipWith (h, as, bs)
+  in cs
+\end{python}
+\end{minipage}%
+\hfill%
+\noindent\begin{minipage}[t][][t]{.45\linewidth}%
+\begin{lstlisting}[style=c]
+for i in 0..min(
+    is.size, xs.size) {
+  x  = xs[i];
+  a  = g(x);
+  i1 = is[i];
+  b  = xs[i1];
+  c  = h(a,b);
+  cs[i] = c; }
+\end{lstlisting}
+\end{minipage}\\
+This cluster traverses $xs$ in order zero, left-to-right, and $\orderL$, the order of to the @gather@ operation, and is thus represented as $\clus{\varF{xs}{0},\varF{xs}{\orderL},\varF{is}{0}}{\varF{cs}{0}}$.
+
+In summary, we've seen that vertically fusing combinators \emph{before} a
+@gather@ involves pushing the index permutation function through those
+combinators, which is not always possible (c.f.\ @scan@).
+In order to model the legal clusterings, and correctly evaluate their cost, we need to consider the \emph{order} in which an array is accessed.
+This order variable is either zero (left-to-right), one (right-to-left, to accommodate @scanr@), or the unique label of a @gather@ in the program.
+Note that each @gather@ may not use the same array of indices: thus, we can not
+just add one case for the `gathered order', but rather we need a unique label
+for each @gather@.
+Even when it is possible to fuse a @gather@, doing so naively sometimes causes us to only partially evaluate other arrays, which is something we need to avoid when these other arrays have other outgoing edges in the data dependence graph. This is prevented by requiring that all output variables of a cluster have order zero or one: their order may not depend on a @gather@.
+
+Section~\ref{sec:gatherilp} describes the formalisation of these rules in our ILP formulation.

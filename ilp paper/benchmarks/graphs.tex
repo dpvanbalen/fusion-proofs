@@ -1,0 +1,164 @@
+%DON'T EDIT THE VALUES DIRECTLY
+%Edit in and copy from here: https://docs.google.com/spreadsheets/d/1a3KatIbGebYusxybX4KEh1ofipAmDK1zI1p30gjgEaU/edit?usp=sharing
+
+\definecolor{c1}{RGB}{243,150,94}
+\definecolor{c2}{RGB}{170,21,85}
+\definecolor{c3}{RGB}{36,167,147}
+\definecolor{c4}{RGB}{82,135,198}
+\definecolor{c5}{RGB}{250,230,171}
+\definecolor{c6}{RGB}{110,59,35}
+% orange
+% burgundy
+% green 
+% blue
+% purple
+% cream?yellow?brown?
+
+% \definecolor{uu-yellow} {RGB} {255,205,0}
+% \definecolor{uu-red}    {RGB} {192,10,53}
+% \definecolor{uu-black}  {RGB} {0,0,0}
+% \definecolor{uu-white}  {RGB} {255,255,255}
+% % Secondary colors
+% \definecolor{uu-cream}     {RGB} {250,230,171}
+% \definecolor{uu-orange}    {RGB} {243,150,94}
+% \definecolor{uu-burgundy}  {RGB} {170,21,85}
+% \definecolor{uu-brown}     {RGB} {110,59,35}
+% \definecolor{uu-green}     {RGB} {36,167,147}
+% \definecolor{uu-blue}      {RGB} {82,135,198}
+% \definecolor{uu-dark-blue} {RGB} {0,18,64}
+% \definecolor{uu-purple}    {RGB} {91,33,130}
+
+
+\begin{figure}
+  \begin{tikzpicture}%[scale=1.6,transform shape]
+    \begin{axis}[
+      bar width = 6pt,
+      enlarge x limits = 0.16,
+      width = .5\textwidth,
+      ybar=2.7pt,
+      ymin=0,
+      ymax=5,
+      legend style={at={(1,1)},
+        anchor=north east,legend columns=1,draw=none,fill=none},
+      legend cell align={left},
+      legend image code/.code={%
+        \draw[#1] (0cm,-0.1cm) rectangle (0.2cm,0.1cm);
+      }, 
+      ylabel={Normalised runtime},
+      symbolic x coords={greedyTopDownBad, greedyBottomUpBad, FlashAttention, Multigrid, LULESH},
+      xtick=data,
+      xtick pos=left,
+      visualization depends on={rawy \as \rawy},
+      nodes near coords={\pgfmathprintnumber\rawy},
+      restrict y to domain*={\pgfkeysvalueof{/pgfplots/ymin}:\pgfkeysvalueof{/pgfplots/ymax}},
+      nodes near coords align={vertical},
+      nodes near coords style={/pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/fixed zerofill, font=\tiny, color=black},
+      coordinate style/.condition={rawy > 10}{xshift=-10pt, yshift=-10pt},
+      coordinate style/.condition={rawy > 25}{xshift=20pt},
+      xticklabel style={
+        font=\small,
+        align=center,
+        style={rotate=20}
+        },
+      ]
+
+      %ILP
+      \addplot[black,fill=c1,]
+      coordinates {(greedyTopDownBad,1) (greedyBottomUpBad,1) (FlashAttention,1) (Multigrid,1) (LULESH,1) };
+      %greedy top down
+      \addplot[black,fill=c2]
+      coordinates {(greedyTopDownBad,1.54294538198288) (greedyBottomUpBad,1.00708059290469) (FlashAttention,0.845647526879652) (Multigrid,0.905114261220461) (LULESH,0.827938107371296) };
+      %greedy bottom up
+      \addplot[black,fill=c3]
+      coordinates {(greedyTopDownBad,1.00978296747171) (greedyBottomUpBad,19.6438368583689) (FlashAttention,0.831861636007883) (Multigrid,0.992425160848971) (LULESH,0.837543549025881) };
+      %no fusion
+      \addplot[black,fill=c4]
+      coordinates {(greedyTopDownBad,4.0889465854366) (greedyBottomUpBad,37.1991904624318) (FlashAttention,3.76622532842107) (Multigrid,2.47863220720633) (LULESH,2.61163331185919) };
+
+      % \addplot[c1,fill=c1!50!white,error bars/.cd,y dir=both,y explicit,]
+      % coordinates {(greedyTopDownBad,1) +-(0.982930965070316,-0.982094932084601)(greedyBottomUpBad,1) +-(0.977060431028467,-0.97594680187451)(FlashAttention,1) +-(0.825403329178542,-0.824837688929915)(Multigrid,1) +-(0.691214311263439,-0.680325454268041)(LULESH,1) +-(0.991444250211481,-0.990903334351627)};)
+      % \addplot[c3,fill=c2!50!white,error bars/.cd,y dir=both,y explicit,]
+      % coordinates {(greedyTopDownBad,1.1369382912572) +-(1.11147717819325,-1.10803452178916)(greedyBottomUpBad,1.00196789489554) +-(0.978811128284014,-0.978256473510672)(FlashAttention,1.00119100112656) +-(0.825364540117102,-0.824638760317971)(Multigrid,0.985400396359143) +-(0.707591233047618,-0.698513813553127)(LULESH,0.908942186020349) +-(0.90188001066302,-0.901365169453591)};)
+      % \addplot[c3,fill=c3!50!white,error bars/.cd,y dir=both,y explicit,]
+      % coordinates {(greedyTopDownBad,1.00307395276745) +-(0.985841966690919,-0.984904371224152)(greedyBottomUpBad,1.83053035694772) +-(1.38218736137716,-1.3511435411985)(FlashAttention,1.00242062090734) +-(0.825480462955502,-0.824169236584458)(Multigrid,0.998886487369716) +-(0.69259708899414,-0.686719021511674)(LULESH,0.914504925301189) +-(0.907302296653765,-0.906849247042587)};)      
+      % \addplot[c5,fill=c4!50!white,error bars/.cd,y dir=both,y explicit,]
+      % coordinates {(greedyTopDownBad,1.44466567171044) +-(1.37602337823546,-1.37024983879746)(greedyBottomUpBad,2.00862139920405) +-(1.17107902014635,-1.13544234677797)(FlashAttention,1.46812475093764) +-(-1.60497761190731,1.67097492350954)(Multigrid,1.13292825029622) +-(0.375205223563659,-0.346182458135828)(LULESH,1.46295278609032) +-(1.4405511332109,-1.43916361825213)};)
+
+      \legend{ILP,greedy $\downarrow$, greedy $\uparrow$, no fusion}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Comparing ILP to greedy and no fusion}\label{fig:bench1}
+\end{figure}
+
+
+\begin{figure}
+  \begin{tikzpicture}%[scale=1.6,transform shape]
+    \begin{axis}[
+      bar width = 6pt,
+      enlarge x limits=0.24,
+      width = .5\textwidth,
+      ybar=2.7pt,
+      ymax=3,
+      ymin=0,
+      legend style={at={(1,1)},
+        anchor=north east,legend columns=1,draw=none,fill=none},
+      legend cell align={left},
+      legend image code/.code={%
+        \draw[#1] (0cm,-0.1cm) rectangle (0.2cm,0.1cm);
+      }, 
+      ylabel={Normalised runtime},
+      symbolic x coords={,LULESH, FlashAttention, Multigrid,},
+      xtick=data,
+      xtick pos=left,
+      nodes near coords,
+      nodes near coords align={vertical},
+      nodes near coords style={/pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/fixed zerofill, font=\tiny},
+      xticklabel style={
+        font=\small,
+        align=center
+        },
+      ]
+      \addplot[black,fill=c1]
+      coordinates {(FlashAttention,1) (Multigrid,1) (LULESH,1) };
+
+      \addplot[black,fill=c2]
+      coordinates {(FlashAttention,0.681190683887872) (Multigrid,0.886329045306388) (LULESH,0.929235213784258) };
+      
+      \addplot[black,fill=c3]
+      coordinates {(FlashAttention,0.688360387967554) (Multigrid,0.943835384174659) (LULESH,1.01036791654502) };
+      
+      \addplot[black,fill=c4]
+      coordinates {(FlashAttention,0.682336072071049) (Multigrid,1.00212693319299) (LULESH,0.883475206313214) };
+      
+      \addplot[black,fill=c5]
+      coordinates {(FlashAttention,1.32774446195189) (Multigrid,1.34074685414164) (LULESH,1.64095822074677) };
+      
+      \addplot[black,fill=c6]
+      coordinates {(FlashAttention,0.69419113386357) (Multigrid,1.00104786942769) (LULESH,0.920122531875014) };
+      
+      % %reads
+      % \addplot[c1,fill=c1!50!white,y dir=both,y explicit,]
+      % coordinates {(complex,1) (complexZip,1) (mapComplex,1) (reverses,1) (singleLoop,1) (geomean,1) };)
+      
+      % %readswrites
+      % \addplot[c2,fill=c2!50!white,error bars/.cd,y dir=both,y explicit,]
+      % coordinates {(complex,0.929508987783006) (complexZip,1.00166416677696) (mapComplex,0.991579538117122) (reverses,1.05240610045523) (singleLoop,0.968267066760162) (geomean,0.987862184729024) };
+      
+      % %fusededges
+      % \addplot[c3,fill=c3!50!white,error bars/.cd,y dir=both,y explicit,]
+      % coordinates {(complex,0.951805434369876) (complexZip,0.952323117147653) (mapComplex,1.00253436841252) (reverses,1.0733360653359) (singleLoop,0.926608509186692) (geomean,0.979969945542382) };)
+      
+      % %intermediate
+      % \addplot[c4,fill=c4!50!white,error bars/.cd,y dir=both,y explicit,]
+      % coordinates {(complex,1.15608025855194) (complexZip,1.00018127784093) (mapComplex,1.02147173676964) (reverses,1.01049736643862) (singleLoop,0.981024930596867) (geomean,1.03205218619001) };
+      
+      % %numclusters
+      % \addplot[c5,fill=c5!50!white,error bars/.cd,y dir=both,y explicit,]
+      % coordinates {(complex,1.0730838281028) (complexZip,1.92199645629065) (mapComplex,0.982013892858768) (reverses,1.01821845319512) (singleLoop,5.01239565195568) (geomean,1.59543102993712) };)
+
+      \legend{reads,intermediate arrays,reads and writes,fused edges,number of clusters,everything}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Comparing cost functions}\label{fig:bench2}
+\end{figure}
+
