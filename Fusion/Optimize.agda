@@ -478,13 +478,13 @@ data ClusterEvidence {Γ : ctxt} {τ : List ATy'} {n m : ℕ}
       prefix
       α
       β
-      (AIn (proj₁ (proj₂ (lookupOpWithInputs l ix))))) →
+      (AIn (proj₁ (proj₂ (lookupStrongOpWithInputs l ix))))) →
     (inputEnvironment :
       Weakening
-        (proj₁ (lookupOpWithInputs l ix))
+        (proj₁ (lookupStrongOpWithInputs l ix))
         (prefix ◃◃ gamma cl)) →
     weakenAllIn
-      (proj₂ (proj₂ (proj₂ (lookupOpWithInputs l ix))))
+      (proj₁ (proj₂ (proj₂ (proj₂ (lookupStrongOpWithInputs l ix)))))
       inputEnvironment
     ≡
     unpermuteAllIn
@@ -680,13 +680,33 @@ deriveOperationEnvironment l s (_ , (_ , scalarOrders)) ix =
     (DataflowGraph.operationContexts (dataflowGraph l) ix)
     (scalarOrders ix)
 
+deriveClusterEvidenceScan :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) →
+  (cl : Fin (Solution.m s)) →
+  (indices : Data.List.List (Fin n)) → (prefix : ctxt) →
+  ClusterEvidence l (Solution.clusterOf s) (clusterEnvironment l s) cl
+    indices prefix
+    (clusterOutputFold l (Solution.clusterOf s) cl indices prefix)
+deriveClusterEvidenceScan l s cl Data.List.[] prefix = clusterDone
+deriveClusterEvidenceScan l s cl (ix Data.List.∷ indices) prefix
+  with Solution.clusterOf s ix Data.Fin.≟ cl
+... | yes refl =
+  clusterAdd refl {!!} {!!} {!!}
+    (deriveClusterEvidenceScan l s cl indices
+      (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l ix)))))
+... | no differentCluster =
+  clusterSkip differentCluster
+    (deriveClusterEvidenceScan l s cl indices prefix)
+
 deriveClusterEvidence :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) → Constraint l s →
   (cl : Fin (Solution.m s)) →
   ClusterEvidence l (Solution.clusterOf s) (clusterEnvironment l s) cl
     (allFin n) ε (outputsForCluster l (Solution.clusterOf s) cl)
-deriveClusterEvidence l s valid cl = {!!}
+deriveClusterEvidence l s valid cl =
+  deriveClusterEvidenceScan l s cl (allFin _) ε
 
 -- Assemble the separately derived schedule, selection, and per-operation
 -- evidence into the data consumed by the AST builder.

@@ -131,6 +131,24 @@ lookupOpWithInputs (alet {i = i} bnd scp) ix with splitAt i ix
 ... | inj₂ j = lookupOpWithInputs scp j
 lookupOpWithInputs (op {τ = τ} {Γ = Γ} o ixs) zero = Γ , τ , o , ixs
 
+lookupStrongOpWithInputs :
+  {Γ : ctxt} {n : ℕ} {τ : List ATy'} →
+  (l : L Γ τ n) → (ix : Fin n) →
+  Σ ctxt λ Δ →
+    Σ ATy λ σ →
+      Op Δ σ × AllIn Δ (AIn σ) ×
+      Weakening Δ (proj₁ (lookupOpWithInputs l ix))
+lookupStrongOpWithInputs l ix
+  with lookupOpWithInputs l ix
+... | Δ , σ , o , ixs
+  with strongestOp o | strongestAllIn ixs
+... | opContext , op' , opWeakening
+    | inputContext , inputs' , inputWeakening
+  with wboth opWeakening inputWeakening
+... | common , originalWeakening , opCommon , inputsCommon =
+  common , σ , weakenOp op' opCommon ,
+    weakenAllIn inputs' inputsCommon , originalWeakening
+
 lookupOp : {Γ : ctxt} {n : ℕ} {τ : List ATy'} → L Γ τ n → Fin n → Σ ctxt (Σ ATy ∘ Op)
 lookupOp l ix =
   proj₁ (lookupOpWithInputs l ix) ,
