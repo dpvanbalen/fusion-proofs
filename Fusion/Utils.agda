@@ -1,12 +1,20 @@
 module Fusion.Utils where
 
 import Data.List
+open import Data.Fin using (Fin; splitAt; zero; suc; _↑ˡ_; _↑ʳ_)
+open import Data.List using (allFin)
+open import Data.List.Properties using (map-tabulate)
+open import Data.Nat using (ℕ; _≤_; _≤?_)
+open import Data.Product using (_×_; _,_)
+open import Data.Sum using (inj₁; inj₂)
 open import Data.Star.Decoration using (_◅◅◅_)
 open import Data.Star.List using (List)
 open import Level using (Level)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive
   using (Star; ε; _◅_; _◅◅_)
-open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl)
+open import Relation.Binary.PropositionalEquality
+  using (_≡_; cong; refl; sym)
+open import Relation.Nullary.Decidable using (Dec; yes; no)
 
 
 _◃_ : ∀ {A : Set} {i j k : A} {T : A → A → Set} (x : T i j) (xs : Star T j k) → Star T i k
@@ -27,6 +35,62 @@ starToList : ∀ {a} {A : Set a} {B : Set} {i j : A} →
              Star (λ _ _ → B) i j → Data.List.List B
 starToList ε = Data.List.[]
 starToList (x ◅ xs) = x Data.List.∷ starToList xs
+
+splitAtBoundEmbedding :
+  (i j : ℕ) (ix : Fin i) →
+  splitAt i (ix ↑ˡ j) ≡ inj₁ ix
+splitAtBoundEmbedding (Data.Nat.suc i) j zero = refl
+splitAtBoundEmbedding (Data.Nat.suc i) j (suc ix)
+  rewrite splitAtBoundEmbedding i j ix = refl
+
+splitAtScopeEmbedding :
+  (i j : ℕ) (ix : Fin j) →
+  splitAt i (i ↑ʳ ix) ≡ inj₂ ix
+splitAtScopeEmbedding Data.Nat.zero j ix = refl
+splitAtScopeEmbedding (Data.Nat.suc i) j ix
+  rewrite splitAtScopeEmbedding i j ix = refl
+
+allFinSuccessor :
+  (m : ℕ) →
+  allFin (Data.Nat.suc m) ≡
+  zero Data.List.∷ Data.List.map suc (allFin m)
+allFinSuccessor m =
+  cong (zero Data.List.∷_)
+    (sym (map-tabulate (λ c → c) suc))
+
+decideAllFin :
+  (n : ℕ) → (P : Fin n → Set) →
+  ((ix : Fin n) → Dec (P ix)) →
+  Dec ((ix : Fin n) → P ix)
+decideAllFin Data.Nat.zero P decide = yes (λ ())
+decideAllFin (Data.Nat.suc n) P decide
+  with decide zero
+     | decideAllFin n (λ ix → P (suc ix)) (λ ix → decide (suc ix))
+... | yes head | yes tail = yes λ where
+  zero → head
+  (suc ix) → tail ix
+... | no ¬head | _ = no λ allValid → ¬head (allValid zero)
+... | yes _ | no ¬tail =
+  no λ allValid → ¬tail (λ ix → allValid (suc ix))
+
+decideAllBounded :
+  (bound count : ℕ) → (f : Fin count → ℕ) →
+  Dec ((ix : Fin count) → f ix ≤ bound)
+decideAllBounded bound Data.Nat.zero f = yes (λ ())
+decideAllBounded bound (Data.Nat.suc count) f
+  with f zero ≤? bound
+     | decideAllBounded bound count (λ ix → f (suc ix))
+... | yes head | yes tail = yes λ where
+  zero → head
+  (suc ix) → tail ix
+... | no ¬head | _ = no λ allBounded → ¬head (allBounded zero)
+... | yes _ | no ¬tail =
+  no λ allBounded → ¬tail (λ ix → allBounded (suc ix))
+
+decideAnd : {P Q : Set} → Dec P → Dec Q → Dec (P × Q)
+decideAnd (yes p) (yes q) = yes (p , q)
+decideAnd (no ¬p) _ = no λ { (p , _) → ¬p p }
+decideAnd (yes _) (no ¬q) = no λ { (_ , q) → ¬q q }
 
 data Permutation {a : Level} {A : Set a} : List A → List A → Set a where
   perm-empty : Permutation ε ε

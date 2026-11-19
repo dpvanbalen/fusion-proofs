@@ -2,11 +2,11 @@
 
 module Fusion.Analyze where
 
-open import Agda.Builtin.Sigma using (Σ; _,_)
-open import Data.Fin using (Fin; inject₁; join; splitAt; zero; suc; _↑ˡ_; _↑ʳ_; toℕ; _≟_)
+open import Agda.Builtin.Sigma using (_,_)
+open import Data.Fin using (Fin; inject₁; splitAt; zero; suc; _↑ˡ_; _↑ʳ_; toℕ; _≟_)
 open import Data.Fin.Properties using (join-splitAt)
 open import Data.List using (filter; allFin)
-open import Data.Nat using (ℕ; _≤_; _≤?_; _<_; _<?_)
+open import Data.Nat using (ℕ; _≤_; _≤?_)
 open import Data.Product using (_×_; proj₁; proj₂)
 open import Data.Star.List using (List; []; _∷_)
 open import Data.Star.Pointer using (done; step)
@@ -21,20 +21,6 @@ open import Relation.Nullary.Decidable using (Dec; yes; no; _×?_)
 open import Fusion.Utils
 open import Fusion.Language
 open import Fusion.Internal
-
-splitAtBoundEmbedding :
-  (i j : ℕ) (ix : Fin i) →
-  splitAt i (ix ↑ˡ j) ≡ inj₁ ix
-splitAtBoundEmbedding (Data.Nat.suc i) j zero = refl
-splitAtBoundEmbedding (Data.Nat.suc i) j (suc ix)
-  rewrite splitAtBoundEmbedding i j ix = refl
-
-splitAtScopeEmbedding :
-  (i j : ℕ) (ix : Fin j) →
-  splitAt i (i ↑ʳ ix) ≡ inj₂ ix
-splitAtScopeEmbedding Data.Nat.zero j ix = refl
-splitAtScopeEmbedding (Data.Nat.suc i) j ix
-  rewrite splitAtScopeEmbedding i j ix = refl
 
 lookupBoundOperation :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
@@ -361,35 +347,6 @@ Constraint {n = n} l s =
   (FusibleOrder s (DataflowGraph.fusibleEdges (dataflowGraph l)) ×
    ((ix : Fin n) → InfusibleOrder s (operationInfusibleEdges l ix)))
 
-decideAllFin :
-  (n : ℕ) → (P : Fin n → Set) →
-  ((ix : Fin n) → Dec (P ix)) →
-  Dec ((ix : Fin n) → P ix)
-decideAllFin Data.Nat.zero P decide = yes (λ ())
-decideAllFin (Data.Nat.suc n) P decide
-  with decide zero
-     | decideAllFin n (λ ix → P (suc ix)) (λ ix → decide (suc ix))
-... | yes head | yes tail = yes λ where
-  zero → head
-  (suc ix) → tail ix
-... | no ¬head | _ = no λ allValid → ¬head (allValid zero)
-... | yes _ | no ¬tail =
-  no λ allValid → ¬tail (λ ix → allValid (suc ix))
-
-decideAllBounded :
-  (bound count : ℕ) → (f : Fin count → ℕ) →
-  Dec ((ix : Fin count) → f ix ≤ bound)
-decideAllBounded bound Data.Nat.zero f = yes (λ ())
-decideAllBounded bound (Data.Nat.suc count) f
-  with f zero ≤? bound
-     | decideAllBounded bound count (λ ix → f (suc ix))
-... | yes head | yes tail = yes λ where
-  zero → head
-  (suc ix) → tail ix
-... | no ¬head | _ = no λ allBounded → ¬head (allBounded zero)
-... | yes _ | no ¬tail =
-  no λ allBounded → ¬tail (λ ix → allBounded (suc ix))
-
 decideFusibleOrder :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   (s : Solution l) → (edges : Data.List.List (Fin n × Fin n)) →
@@ -416,11 +373,6 @@ decideInfusibleOrder s ((producer , consumer) Data.List.∷ edges)
 ... | yes edge | yes rest = yes (edge , rest)
 ... | no ¬edge | _ = no λ { (edge , _) → ¬edge edge }
 ... | yes _ | no ¬rest = no λ { (_ , rest) → ¬rest rest }
-
-decideAnd : {P Q : Set} → Dec P → Dec Q → Dec (P × Q)
-decideAnd (yes p) (yes q) = yes (p , q)
-decideAnd (no ¬p) _ = no λ { (p , _) → ¬p p }
-decideAnd (yes _) (no ¬q) = no λ { (_ , q) → ¬q q }
 
 analyze : {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
           (l : L Γ τ n) → (s : Solution l) → Dec (Constraint l s)

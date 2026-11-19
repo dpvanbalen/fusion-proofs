@@ -1,6 +1,6 @@
 module Fusion.Language where
 
-open import Agda.Builtin.Sigma using ( _,_)
+open import Agda.Builtin.Sigma using (_,_)
 open import Data.Nat using (ℕ)
 open import Data.Product using (_×_)
 open import Data.Star.Decoration using (↦)

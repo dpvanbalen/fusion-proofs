@@ -1,6 +1,6 @@
 module Fusion.Example where
 
-open import Data.Fin using (Fin; zero; suc)
+open import Data.Fin using (Fin)
 open import Data.Star.List using ([]; _∷_)
 open import Data.Star.Pointer using (step; done)
 open import Data.Product using (proj₁; proj₂)

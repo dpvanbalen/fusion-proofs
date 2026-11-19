@@ -1,6 +1,6 @@
 module Fusion.Interpreters where
 
-open import Agda.Builtin.Sigma using ( _,_)
+open import Agda.Builtin.Sigma using (_,_)
 open import Data.Nat using (ℕ)
 open import Data.Star.List using (List)
 open import Data.Star.Environment using (lookup)

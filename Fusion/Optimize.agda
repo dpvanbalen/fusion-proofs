@@ -6,7 +6,6 @@ open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Empty using (⊥-elim)
 open import Data.Fin using (Fin; inject₁; zero; suc)
 open import Data.List using (allFin)
-open import Data.List.Properties using (map-tabulate)
 open import Data.Nat using (ℕ)
 open import Data.Product using (_×_; proj₁; proj₂)
 open import Data.Star.List using (List; _∷_)
@@ -278,14 +277,6 @@ clusterOutputsFromMap outputs (cl Data.List.∷ rest) =
   cong
     (λ prefix → prefix ◃◃ outputs (suc cl))
     (clusterOutputsFromMap outputs rest)
-
-allFinSuccessor :
-  (m : ℕ) →
-  allFin (Data.Nat.suc m) ≡
-  zero Data.List.∷ Data.List.map suc (allFin m)
-allFinSuccessor m =
-  cong (zero Data.List.∷_)
-    (sym (map-tabulate (λ c → c) suc))
 
 finInListMapSuc :
   {n : ℕ} {ix : Fin n} {indices : Data.List.List (Fin n)} →
