@@ -3,6 +3,7 @@ module Fusion.Example where
 open import Data.Fin using (Fin; zero; suc)
 open import Data.Star.List using ([]; _∷_)
 open import Data.Star.Pointer using (step; done)
+open import Data.Product using (proj₁; proj₂)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
@@ -42,13 +43,18 @@ solutionFoo = record
 
 buildSolutionFoo : BuildSolution (foo {Γ = ε}) solutionFoo
 buildSolutionFoo = record
-  { gamma = λ where
-      Fin.zero → ε
-  ; schedule = scheduleStep refl scheduleDone
+  { schedule = scheduleStep refl scheduleDone
   ; resultSelection = all∷ (step _ ◅ (done refl ◅ ε)) all[]
   ; operationEnvironment = λ where
-      Fin.zero → wempty
-      (Fin.suc Fin.zero) → wempty
+      Fin.zero →
+        proj₁ (proj₂
+          (strongestOp
+            (proj₂ (proj₂ (lookupOp (foo {Γ = ε}) Fin.zero)))))
+      (Fin.suc Fin.zero) →
+        proj₁ (proj₂
+          (strongestOp
+            (proj₂
+              (proj₂ (lookupOp (foo {Γ = ε}) (Fin.suc Fin.zero))))))
   ; clusterEvidence = λ where
       Fin.zero →
         clusterAdd refl

@@ -3,15 +3,19 @@
 module Fusion.Optimize where
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
-open import Data.Fin using (Fin)
-open import Data.List using (filter; allFin)
+open import Data.Empty using (⊥-elim)
+open import Data.Fin using (Fin; inject₁; zero; suc)
+open import Data.List using (allFin)
+open import Data.List.Properties using (map-tabulate)
 open import Data.Nat using (ℕ)
 open import Data.Product using (_×_; proj₁; proj₂)
 open import Data.Star.List using (List; _∷_)
-open import Data.Star.Pointer using (done)
+open import Data.Star.Pointer using (done; step)
+open import Data.Unit using (tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive
   using (concat; ε; map; _◅_)
-open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl; subst)
+open import Relation.Binary.PropositionalEquality
+  using (_≡_; _≢_; cong; refl; subst; sym; trans)
 open import Relation.Nullary.Decidable using (no; yes)
 
 open import Fusion.Utils
@@ -90,6 +94,13 @@ appendAllIn :
 appendAllIn all[] ys = ys
 appendAllIn (all∷ ix xs) ys = all∷ ix (appendAllIn xs ys)
 
+contextAppendAssoc :
+  (xs ys zs : ctxt) →
+  (xs ◃◃ ys) ◃◃ zs ≡ xs ◃◃ (ys ◃◃ zs)
+contextAppendAssoc ε ys zs = refl
+contextAppendAssoc (x ◅ xs) ys zs =
+  cong (x ◅_) (contextAppendAssoc xs ys zs)
+
 unpermuteAllIn :
   {Γ : ctxt} {xs ys : List ATy'} →
   Permutation xs ys → AllIn Γ ys → AllIn Γ xs
@@ -155,23 +166,196 @@ outputsForCluster :
 outputsForCluster l f c =
   clusterOutputFold l f c (allFin _) ε
 
+appendLeftMember :
+  {Γ Δ : ctxt} {a : ATy'} →
+  a ∈ Γ → a ∈ (Γ ◃◃ Δ)
+appendLeftMember (done refl ◅ _) = done refl ◅ ε
+appendLeftMember (step _ ◅ ix) = step _ ◅ appendLeftMember ix
+
+appendRightMember :
+  {Γ Δ : ctxt} {a : ATy'} →
+  a ∈ Δ → a ∈ (Γ ◃◃ Δ)
+appendRightMember {Γ = ε} ix = ix
+appendRightMember {Γ = _ ◅ Γ} ix = step _ ◅ appendRightMember ix
+
+concatMapMember :
+  {m : ℕ} {a : ATy'} →
+  (outputs : Fin m → ctxt) →
+  (clusters : Data.List.List (Fin m)) →
+  (cl : Fin m) →
+  FinInList cl clusters →
+  a ∈ outputs cl →
+  a ∈ concat (map outputs (listToStar clusters))
+concatMapMember outputs Data.List.[] cl () member
+concatMapMember outputs (head Data.List.∷ rest) .head
+  (finHere refl) member = appendLeftMember member
+concatMapMember outputs (head Data.List.∷ rest) cl
+  (finThere occurrence) member =
+  appendRightMember (concatMapMember outputs rest cl occurrence member)
+
+clusterOutputPrefix :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} {a : ATy'} →
+  (l : L Γ τ n) → (f : Fin n → Fin m) → (c : Fin m) →
+  (indices : Data.List.List (Fin n)) → (prefix : ctxt) →
+  a ∈ prefix → a ∈ clusterOutputFold l f c indices prefix
+clusterOutputPrefix l f c Data.List.[] prefix member = member
+clusterOutputPrefix l f c (ix Data.List.∷ indices) prefix member
+  with f ix Data.Fin.≟ c
+... | yes refl =
+  clusterOutputPrefix l f c indices
+    (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l ix))))
+    (appendLeftMember member)
+... | no _ = clusterOutputPrefix l f c indices prefix member
+
+clusterOutputFoldContains :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} {a : ATy'} →
+  (l : L Γ τ n) → (f : Fin n → Fin m) → (c : Fin m) →
+  (indices : Data.List.List (Fin n)) → (prefix : ctxt) →
+  (ix : Fin n) → FinInList ix indices →
+  a ∈ AOut (proj₁ (proj₂ (lookupOp l ix))) → f ix ≡ c →
+  a ∈ clusterOutputFold l f c indices prefix
+clusterOutputFoldContains l f c Data.List.[] prefix ix () _ sameCluster
+clusterOutputFoldContains l f c (head Data.List.∷ indices) prefix
+  .head (finHere refl) member sameCluster
+  with f head Data.Fin.≟ c
+... | yes refl =
+  clusterOutputPrefix l f c indices
+    (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l head))))
+    (appendRightMember member)
+... | no ¬same = ⊥-elim (¬same sameCluster)
+clusterOutputFoldContains l f c (head Data.List.∷ indices) prefix ix
+  (finThere occurrence) member sameCluster
+  with f head Data.Fin.≟ c
+... | yes refl =
+  clusterOutputFoldContains l f c indices
+    (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l head))))
+    ix occurrence member sameCluster
+... | no _ = clusterOutputFoldContains l f c indices prefix ix occurrence member sameCluster
+
+clustersBeforeInject₁ :
+  {m : ℕ} → (c : Fin m) →
+  clustersBefore (inject₁ c) ≡ Data.List.map inject₁ (clustersBefore c)
+clustersBeforeInject₁ {m = Data.Nat.zero} ()
+clustersBeforeInject₁ {m = Data.Nat.suc m} zero = refl
+clustersBeforeInject₁ {m = Data.Nat.suc m} (suc c) =
+  cong
+    (λ prefix →
+      inject₁ (inject₁ c) Data.List.∷ Data.List.map inject₁ prefix)
+    (clustersBeforeInject₁ c)
+
 outputsBeforeCluster :
   {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
   (l : L Γ τ n) → (f : Fin n → Fin m) → Fin m → ctxt
 outputsBeforeCluster l f c =
   concat
     (map (outputsForCluster l f)
-      (listToStar
-        (Data.List.reverse
-          (filter (λ earlier → earlier Data.Fin.<? c) (allFin _)))))
+      (listToStar (clustersBefore c)))
+
+outputsBeforeClusterSuc :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
+  (l : L Γ τ n) → (f : Fin n → Fin (Data.Nat.suc m)) →
+  (c : Fin m) →
+  outputsBeforeCluster l f (suc c) ≡
+  outputsForCluster l f (inject₁ c) ◃◃
+  concat
+    (map (outputsForCluster l f)
+      (listToStar (Data.List.map inject₁ (clustersBefore c))))
+outputsBeforeClusterSuc l f c = refl
+
+clusterOutputsFrom :
+  {m : ℕ} → (Fin m → ctxt) → Data.List.List (Fin m) → ctxt
+clusterOutputsFrom outputs Data.List.[] = ε
+clusterOutputsFrom outputs (cl Data.List.∷ rest) =
+  clusterOutputsFrom outputs rest ◃◃ outputs cl
+
+clusterOutputsFromMap :
+  {m : ℕ} → (outputs : Fin (Data.Nat.suc m) → ctxt) →
+  (clusters : Data.List.List (Fin m)) →
+  clusterOutputsFrom outputs (Data.List.map suc clusters) ≡
+  clusterOutputsFrom (λ c → outputs (suc c)) clusters
+clusterOutputsFromMap outputs Data.List.[] = refl
+clusterOutputsFromMap outputs (cl Data.List.∷ rest) =
+  cong
+    (λ prefix → prefix ◃◃ outputs (suc cl))
+    (clusterOutputsFromMap outputs rest)
+
+allFinSuccessor :
+  (m : ℕ) →
+  allFin (Data.Nat.suc m) ≡
+  zero Data.List.∷ Data.List.map suc (allFin m)
+allFinSuccessor m =
+  cong (zero Data.List.∷_)
+    (sym (map-tabulate (λ c → c) suc))
+
+finInListMapSuc :
+  {n : ℕ} {ix : Fin n} {indices : Data.List.List (Fin n)} →
+  FinInList ix indices →
+  FinInList (suc ix) (Data.List.map suc indices)
+finInListMapSuc (finHere refl) = finHere refl
+finInListMapSuc (finThere member) = finThere (finInListMapSuc member)
+
+finInAllFin : {n : ℕ} → (ix : Fin n) → FinInList ix (allFin n)
+finInAllFin {Data.Nat.zero} ()
+finInAllFin {Data.Nat.suc n} zero =
+  subst (FinInList zero) (sym (allFinSuccessor n)) (finHere refl)
+finInAllFin {Data.Nat.suc n} (suc ix) =
+  subst (FinInList (suc ix)) (sym (allFinSuccessor n))
+    (finThere (finInListMapSuc (finInAllFin ix)))
+
+operationOutputBeforeCluster :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} {a : ATy'} →
+  (l : L Γ τ n) → (f : Fin n → Fin m) →
+  (consumer producer : Fin n) →
+  FinInList (f producer) (clustersBefore (f consumer)) →
+  a ∈ AOut (proj₁ (proj₂ (lookupOp l producer))) →
+  a ∈ outputsBeforeCluster l f (f consumer)
+operationOutputBeforeCluster l f consumer producer clusterMember outputMember =
+  concatMapMember (outputsForCluster l f)
+    (clustersBefore (f consumer)) (f producer) clusterMember
+    (clusterOutputFoldContains l f (f producer) (allFin _) ε producer
+      (finInAllFin producer) outputMember refl)
+
+clusterOutputsFromSuccessor :
+  {m : ℕ} → (outputs : Fin (Data.Nat.suc m) → ctxt) →
+  clusterOutputsFrom outputs (allFin (Data.Nat.suc m)) ≡
+  clusterOutputsFrom (λ c → outputs (suc c)) (allFin m) ◃◃ outputs zero
+clusterOutputsFromSuccessor {m} outputs =
+  trans
+    (cong (clusterOutputsFrom outputs) (allFinSuccessor m))
+    (cong
+      (λ prefix → prefix ◃◃ outputs zero)
+      (clusterOutputsFromMap outputs (allFin m)))
 
 allClusterOutputs :
   {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
   (l : L Γ τ n) → (f : Fin n → Fin m) → ctxt
 allClusterOutputs l f =
-  concat
-    (map (outputsForCluster l f)
-      (listToStar (Data.List.reverse (allFin _))))
+  clusterOutputsFrom (outputsForCluster l f) (allFin _)
+
+clusterOutputsFromContains :
+  {m : ℕ} {a : ATy'} →
+  (outputs : Fin m → ctxt) → (clusters : Data.List.List (Fin m)) →
+  (cl : Fin m) → FinInList cl clusters → a ∈ outputs cl →
+  a ∈ clusterOutputsFrom outputs clusters
+clusterOutputsFromContains outputs Data.List.[] cl () member
+clusterOutputsFromContains outputs (head Data.List.∷ rest) .head
+  (finHere refl) member =
+  appendRightMember member
+clusterOutputsFromContains outputs (head Data.List.∷ rest) cl
+  (finThere occurrence) member =
+  appendLeftMember
+    (clusterOutputsFromContains outputs rest cl occurrence member)
+
+operationOutputInAllClusters :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} {a : ATy'} →
+  (l : L Γ τ n) → (f : Fin n → Fin m) → (ix : Fin n) →
+  a ∈ AOut (proj₁ (proj₂ (lookupOp l ix))) →
+  a ∈ allClusterOutputs l f
+operationOutputInAllClusters l f ix member =
+  clusterOutputsFromContains
+    (outputsForCluster l f) (allFin _) (f ix) (finInAllFin (f ix))
+    (clusterOutputFoldContains l f (f ix) (allFin _) ε ix
+      (finInAllFin ix) member refl)
 
 data ClusterSchedule {m : ℕ}
                      (gamma : Fin m → ctxt)
@@ -186,6 +370,93 @@ data ClusterSchedule {m : ℕ}
     gamma cl ≡ environment →
     ClusterSchedule gamma outputs rest (outputs cl ◃◃ environment) final →
     ClusterSchedule gamma outputs (cl Data.List.∷ rest) environment final
+
+data ClusterChain :
+     {m : ℕ} →
+     (gamma : Fin m → ctxt) →
+     (outputs : Fin m → ctxt) →
+     ctxt → Set where
+  chainEmpty :
+    {gamma : Fin Data.Nat.zero → ctxt} →
+    {outputs : Fin Data.Nat.zero → ctxt} →
+    {environment : ctxt} →
+    ClusterChain gamma outputs environment
+
+  chainStep :
+    {m : ℕ} →
+    {gamma : Fin (Data.Nat.suc m) → ctxt} →
+    {outputs : Fin (Data.Nat.suc m) → ctxt} →
+    {environment : ctxt} →
+    gamma zero ≡ environment →
+    ((c : Fin m) →
+      gamma (suc c) ≡ outputs (inject₁ c) ◃◃ gamma (inject₁ c)) →
+    ClusterChain gamma outputs environment
+
+shiftClusterChain :
+  {m : ℕ}
+  {gamma : Fin (Data.Nat.suc m) → ctxt}
+  {outputs : Fin (Data.Nat.suc m) → ctxt}
+  {environment : ctxt} →
+  ClusterChain gamma outputs environment →
+  ClusterChain
+    (λ c → gamma (suc c))
+    (λ c → outputs (suc c))
+    (outputs zero ◃◃ environment)
+shiftClusterChain {m = Data.Nat.zero} (chainStep _ _) = chainEmpty
+shiftClusterChain {m = Data.Nat.suc m} {outputs = outputs}
+  (chainStep head next) =
+  chainStep
+    (trans (next zero) (cong (λ env → outputs zero ◃◃ env) head))
+    (λ c → next (suc c))
+
+shiftClusterSchedule :
+  {m : ℕ}
+  {gamma : Fin (Data.Nat.suc m) → ctxt}
+  {outputs : Fin (Data.Nat.suc m) → ctxt}
+  {clusters : Data.List.List (Fin m)}
+  {environment final : ctxt} →
+  ClusterSchedule
+    (λ c → gamma (suc c))
+    (λ c → outputs (suc c))
+    clusters environment final →
+  ClusterSchedule gamma outputs (Data.List.map suc clusters) environment final
+shiftClusterSchedule scheduleDone = scheduleDone
+shiftClusterSchedule (scheduleStep env rest) =
+  scheduleStep env (shiftClusterSchedule rest)
+
+scheduleFromChain :
+  {m : ℕ} {gamma : Fin m → ctxt} {outputs : Fin m → ctxt}
+  {environment : ctxt} →
+  ClusterChain gamma outputs environment →
+  ClusterSchedule gamma outputs (allFin m) environment
+    (clusterOutputsFrom outputs (allFin m) ◃◃ environment)
+scheduleFromChain {m = Data.Nat.zero} chainEmpty = scheduleDone
+scheduleFromChain
+  {m = Data.Nat.suc m} {gamma = gamma} {outputs = outputs}
+  {environment = environment} chain@(chainStep first next) =
+  let shiftedOutputs =
+        clusterOutputsFrom (λ c → outputs (suc c)) (allFin m)
+      finalContextEquality =
+        trans
+          (sym (contextAppendAssoc shiftedOutputs (outputs zero) environment))
+          (cong
+            (λ prefix → prefix ◃◃ environment)
+            (sym (clusterOutputsFromSuccessor outputs)))
+  in
+  subst
+    (λ final →
+      ClusterSchedule gamma outputs (allFin (Data.Nat.suc m))
+        environment final)
+    finalContextEquality
+    (subst
+      (λ clusters →
+        ClusterSchedule gamma outputs clusters
+          environment
+          (shiftedOutputs ◃◃ (outputs zero ◃◃ environment)))
+      (sym (allFinSuccessor m))
+      (scheduleStep first
+        (shiftClusterSchedule
+          (scheduleFromChain (shiftClusterChain chain)))))
 
 --------------
 -- proofs
@@ -235,55 +506,226 @@ data ClusterEvidence {Γ : ctxt} {τ : List ATy'} {n m : ℕ}
 
 -- Proof-carrying construction data derived from a valid solver assignment.
 -- These fields are implementation evidence, not part of the solver output.
+clusterEnvironment :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) →
+  Fin (Solution.m s) → ctxt
+clusterEnvironment {Γ = Γ} l s cl =
+  outputsBeforeCluster l (Solution.clusterOf s) cl ◃◃ Γ
+
+clusterEnvironmentStep :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
+  (l : L Γ τ n) → (f : Fin n → Fin (Data.Nat.suc m)) →
+  (c : Fin m) →
+  (outputsBeforeCluster l f (suc c) ◃◃ Γ) ≡
+  outputsForCluster l f (inject₁ c) ◃◃
+    (outputsBeforeCluster l f (inject₁ c) ◃◃ Γ)
+clusterEnvironmentStep {Γ = Γ} l f c =
+  let
+    clusterOutput = outputsForCluster l f (inject₁ c)
+    previousOutputs =
+      concat
+        (map (outputsForCluster l f)
+          (listToStar (Data.List.map inject₁ (clustersBefore c))))
+    previousOutputsMatch :
+      previousOutputs ≡ outputsBeforeCluster l f (inject₁ c)
+    previousOutputsMatch =
+      cong
+        (λ labels →
+          concat (map (outputsForCluster l f) (listToStar labels)))
+        (sym (clustersBeforeInject₁ c))
+  in
+  trans
+    (cong (λ prefix → prefix ◃◃ Γ)
+      (outputsBeforeClusterSuc l f c))
+    (trans
+      (contextAppendAssoc clusterOutput previousOutputs Γ)
+      (cong
+        (λ prefix → clusterOutput ◃◃ (prefix ◃◃ Γ))
+        previousOutputsMatch))
+
+clusterEnvironmentChain :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) →
+  ClusterChain
+    (clusterEnvironment l s)
+    (outputsForCluster l (Solution.clusterOf s))
+    Γ
+clusterEnvironmentChain l record
+  { m = Data.Nat.zero
+  ; clusterOf = clusterOf
+  } = chainEmpty
+clusterEnvironmentChain l record
+  { m = Data.Nat.suc m
+  ; clusterOf = clusterOf
+  } =
+  chainStep refl
+    (clusterEnvironmentStep l clusterOf)
+
 record BuildSolution {Γ : ctxt} {τ : List ATy'} {n : ℕ}
                      (l : L Γ τ n) (s : Solution l) : Set where
   field
-    gamma : Fin (Solution.m s) → ctxt -- the environment of each cluster
-    -- Scalar/operator environments are shared by the whole cluster. Array
-    -- inputs are handled independently by splitAllIn below.
     schedule :
-      ClusterSchedule gamma (outputsForCluster l (Solution.clusterOf s))
+      ClusterSchedule (clusterEnvironment l s)
+        (outputsForCluster l (Solution.clusterOf s))
         (allFin (Solution.m s)) Γ
         (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ)
     resultSelection :
       AllIn (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ) τ
     operationEnvironment :
       (ix : Fin n) →
-      Weakening
-        (proj₁ (strongestOp (proj₂ (proj₂ (lookupOp l ix)))))
-        (gamma (Solution.clusterOf s ix))
+      Op
+        (clusterEnvironment l s (Solution.clusterOf s ix))
+        (proj₁ (proj₂ (lookupOp l ix)))
     clusterEvidence :
       (cl : Fin (Solution.m s)) →
-      ClusterEvidence l (Solution.clusterOf s) gamma cl (allFin n) ε
+      ClusterEvidence l (Solution.clusterOf s)
+        (clusterEnvironment l s) cl (allFin n) ε
         (outputsForCluster l (Solution.clusterOf s) cl)
 
--- Subgoal: reconstruct schedules, environments, and routing evidence from
--- the raw assignment and the proof that it satisfies the ILP constraints.
+deriveClusterSchedule :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) →
+  ClusterSchedule (clusterEnvironment l s)
+    (outputsForCluster l (Solution.clusterOf s))
+    (allFin (Solution.m s)) Γ
+    (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ)
+deriveClusterSchedule l s =
+  scheduleFromChain (clusterEnvironmentChain l s)
+
+sourceInBuildContext :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {a : ATy'} →
+  (l : L Γ τ n) → (s : Solution l) → ValueSource l a →
+  a ∈ (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ)
+sourceInBuildContext l s (externalSource ix) =
+  weakenIdx ix (wnos wid)
+sourceInBuildContext l s (operationSource ix outputs member outputsMatch) =
+  appendLeftMember
+    (operationOutputInAllClusters l (Solution.clusterOf s) ix
+      (subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member))
+
+sourcesInBuildContext :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {Δ : ctxt} →
+  (l : L Γ τ n) → (s : Solution l) → Sources l Δ →
+  AllIn (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ) Δ
+sourcesInBuildContext l s sources[] = all[]
+sourcesInBuildContext l s (sources∷ source rest) =
+  all∷ (sourceInBuildContext l s source)
+    (sourcesInBuildContext l s rest)
+
+deriveResultSelection :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) → Constraint l s →
+  AllIn (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ) τ
+deriveResultSelection l s valid =
+  sourcesInBuildContext l s
+    (DataflowGraph.resultSources (dataflowGraph l))
+
+splitInfusibleOrderAppend :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
+  (s : Solution l) →
+  (edges₁ edges₂ : Data.List.List (Fin n × Fin n)) →
+  InfusibleOrder s (edges₁ Data.List.++ edges₂) →
+  InfusibleOrder s edges₁ × InfusibleOrder s edges₂
+splitInfusibleOrderAppend s Data.List.[] edges₂ order = tt , order
+splitInfusibleOrderAppend s
+  ((producer , consumer) Data.List.∷ edges₁) edges₂ (head , rest)
+  with splitInfusibleOrderAppend s edges₁ edges₂ rest
+... | order₁ , order₂ = (head , order₁) , order₂
+
+renameEOpAt :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ}
+  {l : L Γ τ n} (s : Solution l) (consumer : Fin n) →
+  {Δ : ctxt} {ty : ETy} →
+  (e : EOp Δ ty) → (sources : Sources l Δ) →
+  InfusibleOrder s (scalarInfusibleEdges e sources consumer) →
+  EOp (clusterEnvironment l s (Solution.clusterOf s consumer)) ty
+renameEOpAt s consumer (prim x) sources order = prim x
+renameEOpAt {l = l} s consumer (idx ix e) sources order
+  with sourceAt sources ix
+... | externalSource external =
+  idx (appendRightMember external)
+    (renameEOpAt s consumer e sources order)
+... | operationSource producer outputs member outputsMatch
+  with order
+... | clusterMember , restOrder =
+  idx
+    (appendLeftMember
+      (operationOutputBeforeCluster l (Solution.clusterOf s)
+        consumer producer clusterMember
+        (subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member)))
+    (renameEOpAt s consumer e sources restOrder)
+
+renameOpAt :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ}
+  {l : L Γ τ n} (s : Solution l) (consumer : Fin n) →
+  {Δ : ctxt} {ty : ATy} →
+  (operation : Op Δ ty) → (sources : Sources l Δ) →
+  InfusibleOrder s
+    (operationScalarInfusibleEdges operation sources consumer) →
+  Op (clusterEnvironment l s (Solution.clusterOf s consumer)) ty
+renameOpAt s consumer (Map f) sources order =
+  Map (renameEOpAt s consumer f sources order)
+renameOpAt s consumer (Generate size f) sources order
+  with splitInfusibleOrderAppend s
+    (scalarInfusibleEdges size sources consumer)
+    (scalarInfusibleEdges f sources consumer)
+    order
+... | sizeOrder , functionOrder =
+  Generate
+    (renameEOpAt s consumer size sources sizeOrder)
+    (renameEOpAt s consumer f sources functionOrder)
+
+deriveOperationEnvironment :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) → Constraint l s →
+  (ix : Fin n) →
+  Op
+    (clusterEnvironment l s (Solution.clusterOf s ix))
+    (proj₁ (proj₂ (lookupOp l ix)))
+deriveOperationEnvironment l s (_ , (_ , scalarOrders)) ix =
+  renameOpAt {l = l} s ix
+    (proj₂ (proj₂ (lookupOp l ix)))
+    (DataflowGraph.operationContexts (dataflowGraph l) ix)
+    (scalarOrders ix)
+
+deriveClusterEvidence :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) → Constraint l s →
+  (cl : Fin (Solution.m s)) →
+  ClusterEvidence l (Solution.clusterOf s) (clusterEnvironment l s) cl
+    (allFin n) ε (outputsForCluster l (Solution.clusterOf s) cl)
+deriveClusterEvidence l s valid cl = {!!}
+
+-- Assemble the separately derived schedule, selection, and per-operation
+-- evidence into the data consumed by the AST builder.
 deriveBuildSolution :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) →
-  analyze l s → BuildSolution l s
-deriveBuildSolution l s valid = {!!}
+  Constraint l s → BuildSolution l s
+deriveBuildSolution l s valid = record
+  { schedule = deriveClusterSchedule l s
+  ; resultSelection = deriveResultSelection l s valid
+  ; operationEnvironment = deriveOperationEnvironment l s valid
+  ; clusterEvidence = deriveClusterEvidence l s valid
+  }
 
-weakenedOpAt :
+renamedOpAt :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) → (plan : BuildSolution l s) →
   (ix : Fin n) →
-  Op (BuildSolution.gamma plan (Solution.clusterOf s ix))
+  Op (clusterEnvironment l s (Solution.clusterOf s ix))
      (proj₁ (proj₂ (lookupOp l ix)))
-weakenedOpAt l s plan ix =
-  weakenOp
-    (proj₁ (proj₂ (strongestOp (proj₂ (proj₂ (lookupOp l ix))))))
-    (BuildSolution.operationEnvironment plan ix)
+renamedOpAt l s plan ix = BuildSolution.operationEnvironment plan ix
 
 weakenedOpAtCluster :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) → (plan : BuildSolution l s) →
   (cl : Fin (Solution.m s)) → (ix : Fin n) →
   Solution.clusterOf s ix ≡ cl →
-  Op (BuildSolution.gamma plan cl) (proj₁ (proj₂ (lookupOp l ix)))
+  Op (clusterEnvironment l s cl) (proj₁ (proj₂ (lookupOp l ix)))
 weakenedOpAtCluster l s plan .(Solution.clusterOf s ix) ix refl =
-  weakenedOpAt l s plan ix
+  renamedOpAt l s plan ix
 
 data BuiltCluster (Γ : ctxt) : ctxt → Set where
   noCluster :
@@ -300,10 +742,10 @@ buildClusterScan :
   (plan : BuildSolution l s) → (cl : Fin (Solution.m s)) →
   {indices : Data.List.List (Fin n)} →
   {prefix final : ctxt} →
-  ClusterEvidence l (Solution.clusterOf s) (BuildSolution.gamma plan) cl
+  ClusterEvidence l (Solution.clusterOf s) (clusterEnvironment l s) cl
     indices prefix final →
-  BuiltCluster (BuildSolution.gamma plan cl) prefix →
-  BuiltCluster (BuildSolution.gamma plan cl) final
+  BuiltCluster (clusterEnvironment l s cl) prefix →
+  BuiltCluster (clusterEnvironment l s cl) final
 buildClusterScan l s plan cl clusterDone built = built
 buildClusterScan l s plan cl (clusterSkip _ rest) built =
   buildClusterScan l s plan cl rest built
@@ -333,7 +775,7 @@ buildScheduled :
   {clusters : Data.List.List (Fin (Solution.m s))}
   {environment final : ctxt} →
   ClusterSchedule
-    (BuildSolution.gamma plan)
+    (clusterEnvironment l s)
     (outputsForCluster l (Solution.clusterOf s))
     clusters environment final →
   AllIn final τ →
@@ -356,7 +798,7 @@ buildScheduled l s plan
 -- build the fused program.
 optimize :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
-  (p : L Γ τ n) → (s : Solution p) → analyze p s → K Γ τ
+  (p : L Γ τ n) → (s : Solution p) → Constraint p s → K Γ τ
 optimize l s valid =
   let plan = deriveBuildSolution l s valid
   in buildScheduled l s plan

@@ -16,6 +16,6 @@ open import Fusion.Optimize
 sound :
   {τ : List ATy'} {n : ℕ} →
   (p : L [] τ n) → (s : Solution p) →
-  (corr : analyze p s) →
+  (corr : Constraint p s) →
   ⟦ p ⟧ₗ ≡ ⟦ optimize p s corr ⟧ₖ
 sound l s p = {!!}
