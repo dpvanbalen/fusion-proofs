@@ -56,12 +56,6 @@ mergePlanToFusion (passOutput plan) = leftOut (mergePlanToFusion plan)
 mergePlanToFusion (useOutput plan) = Diagonal (mergePlanToFusion plan)
 mergePlanToFusion (useEnvironment _ plan) = rightIn (mergePlanToFusion plan)
 
-allSelf : {Γ : ctxt} → AllIn Γ Γ
-allSelf {ε} = all[]
-allSelf {x ◅ Γ} =
-  all∷ (done refl ◅ ε)
-       (weakenAllIn (allSelf {Γ = Γ}) (wno wid))
-
 mergePlanInputs :
   {Γ outputs envInputs inputs : List ATy'} →
   (plan : MergePlan Γ outputs envInputs inputs) →
@@ -359,65 +353,6 @@ clusterOutputFoldContains l f c (head Data.List.∷ indices) prefix ix
     (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l head))))
     ix occurrence member sameCluster
 ... | no _ = clusterOutputFoldContains l f c indices prefix ix occurrence member sameCluster
-
-lastFin : (n : ℕ) → Fin (Data.Nat.suc n)
-lastFin Data.Nat.zero = zero
-lastFin (Data.Nat.suc n) = suc (lastFin n)
-
-mapInjectTabulateSuc :
-  (n : ℕ) →
-  Data.List.map inject₁ (Data.List.tabulate suc) ≡
-  Data.List.map suc (Data.List.map inject₁ (allFin n))
-mapInjectTabulateSuc n =
-  trans (map-tabulate suc inject₁)
-    (trans (cong Data.List.tabulate refl)
-      (sym
-        (trans
-          (cong (Data.List.map suc)
-            (map-tabulate (λ ix → ix) inject₁))
-          (map-tabulate inject₁ suc))))
-
-mapAppend :
-  {a b : Set} (f : a → b) (xs ys : Data.List.List a) →
-  Data.List.map f (xs Data.List.++ ys) ≡
-  Data.List.map f xs Data.List.++ Data.List.map f ys
-mapAppend f Data.List.[] ys = refl
-mapAppend f (x Data.List.∷ xs) ys =
-  cong (Data.List._∷_ (f x)) (mapAppend f xs ys)
-
-allFinSnoc :
-  (n : ℕ) →
-  Data.List.map inject₁ (allFin n) Data.List.++ Data.List.[ lastFin n ] ≡
-  allFin (Data.Nat.suc n)
-allFinSnoc Data.Nat.zero = refl
-allFinSnoc (Data.Nat.suc n) rewrite allFinSuccessor n =
-  trans
-    (cong (Data.List._∷_ zero)
-      (trans
-        (cong
-          (λ indices → indices Data.List.++ Data.List.[ suc (lastFin n) ])
-          (mapInjectTabulateSuc n))
-        (trans
-          (sym (mapAppend suc (Data.List.map inject₁ (allFin n))
-            Data.List.[ lastFin n ]))
-          (cong (Data.List.map suc) (allFinSnoc n)))))
-    (sym (allFinSuccessor (Data.Nat.suc n)))
-
-operationOutputInPriorPrefix :
-  {Γ : ctxt} {τ : List ATy'} {offset remaining m : ℕ} {a : ATy'} →
-  (l : L Γ τ (offset Data.Nat.+ Data.Nat.suc remaining)) →
-  (f : Fin (offset Data.Nat.+ Data.Nat.suc remaining) → Fin m) →
-  (cl : Fin m) → (producer : Fin (offset Data.Nat.+ Data.Nat.suc remaining)) →
-  FinBefore producer (offset ↑ʳ zero) →
-  f producer ≡ cl →
-  a ∈ AOut (proj₁ (proj₂ (lookupOp l producer))) →
-  a ∈ clusterOutputFold l f cl
-    (Data.List.map (λ ix → ix ↑ˡ Data.Nat.suc remaining) (allFin offset))
-    ε
-operationOutputInPriorPrefix l f cl producer before sameCluster outputMember =
-  clusterOutputFoldContains l f cl
-    (Data.List.map (λ ix → ix ↑ˡ _) (allFin _)) ε producer
-    (priorOperationMember before) outputMember sameCluster
 
 operationOutputInScannedPrefix :
   {Γ : ctxt} {τ : List ATy'} {n m : ℕ} {a : ATy'} →

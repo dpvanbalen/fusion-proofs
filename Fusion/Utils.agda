@@ -22,19 +22,10 @@ _◃_ = _◅_ -- cons on starlist
 _◃◃_ = _◅◅_ -- append on starlist
 _◃◃◃_ = _◅◅◅_ -- append on environment
 
-append-right-id : ∀ {A : Set} (xs : List A) → xs ◃◃ ε ≡ xs
-append-right-id ε = refl
-append-right-id (x ◅ xs) = cong (x ◅_) (append-right-id xs)
-
 listToStar : ∀ {a} {A : Set a} {B : Set} {i : A} →
              Data.List.List B → Star (λ _ _ → B) i i
 listToStar Data.List.[]       = ε
 listToStar (x Data.List.∷ xs) = x ◅ listToStar xs
-
-starToList : ∀ {a} {A : Set a} {B : Set} {i j : A} →
-             Star (λ _ _ → B) i j → Data.List.List B
-starToList ε = Data.List.[]
-starToList (x ◅ xs) = x Data.List.∷ starToList xs
 
 splitAtBoundEmbedding :
   (i j : ℕ) (ix : Fin i) →

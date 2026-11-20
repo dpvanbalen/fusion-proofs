@@ -105,22 +105,6 @@ data Fusion : List ATy' → List ATy' → List ATy' → List ATy' → List ATy' 
            → Fusion li lo ri ro ti to
            → Fusion li lo ri (x ∷ ro) ti (x ∷ to)
 
-leftIns : {li lo ri ro ti to li' : List ATy'} → Fusion li lo ri ro ti to → Fusion (li' ◃◃ li) lo ri ro (li' ◃◃ ti) to
-leftIns {li' = ε} f = f
-leftIns {li' = x ◅ xs} f = leftIn (leftIns {li' = xs} f)
-
-rightIns : {li lo ri ro ti to ri' : List ATy'} → Fusion li lo ri ro ti to → Fusion li lo (ri' ◃◃ ri) ro (ri' ◃◃ ti) to
-rightIns {ri' = ε} f = f
-rightIns {ri' = x ◅ xs} f = rightIn (rightIns {ri' = xs} f)
-
-rightOuts : {li lo ri ro ti to ro' : List ATy'} → Fusion li lo ri ro ti to → Fusion li lo ri (ro' ◃◃ ro) ti (ro' ◃◃ to)
-rightOuts {ro' = ε} f = f
-rightOuts {ro' = x ◅ xs} f = rightOut (rightOuts {ro' = xs} f)
-
-leftOuts : {li lo ri ro ti to lo' : List ATy'} → Fusion li lo ri ro ti to → Fusion li (lo' ◃◃ lo) ri ro ti (lo' ◃◃ to)
-leftOuts {lo' = ε} f = f
-leftOuts {lo' = x ◅ xs} f = leftOut (leftOuts {lo' = xs} f)
-
 leftInsExact :
   {lo ri ro ti to : List ATy'} →
   (xs : List ATy') →
@@ -136,14 +120,6 @@ rightOutsExact :
   Fusion li lo ri xs ti xs
 rightOutsExact ε f = f
 rightOutsExact (x ◅ xs) f = rightOut (rightOutsExact xs f)
-
-leftOutsExact :
-  {li ri ro ti to : List ATy'} →
-  (xs : List ATy') →
-  Fusion li ε ri ro ti to →
-  Fusion li xs ri ro ti (xs ◃◃ to)
-leftOutsExact ε f = f
-leftOutsExact (x ◅ xs) f = leftOut (leftOutsExact xs f)
 
 data Cluster : ctxt → ATy → Set where
   sop : {τ : ATy} {Γ : ctxt} → Op Γ τ → Cluster Γ τ

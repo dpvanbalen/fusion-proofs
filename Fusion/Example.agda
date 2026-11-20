@@ -4,8 +4,10 @@ open import Data.Fin using (Fin)
 open import Data.Star.List using ([]; _∷_)
 open import Data.Star.Pointer using (step; done)
 open import Data.Product using (proj₁; proj₂)
+open import Data.Unit using (tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
+open import Relation.Nullary.Decidable using (toWitness)
 
 open import Fusion.Utils
 open import Fusion.Language
@@ -41,70 +43,9 @@ solutionFoo = record
       (Fin.suc Fin.zero) → Fin.zero
   }
 
-buildSolutionFoo : BuildSolution (foo {Γ = ε}) solutionFoo
-buildSolutionFoo = record
-  { schedule = scheduleStep refl scheduleDone
-  ; resultSelection = all∷ (step _ ◅ (done refl ◅ ε)) all[]
-  ; operationEnvironment = λ where
-      Fin.zero →
-        proj₁ (proj₂
-          (strongestOp
-            (proj₂ (proj₂ (lookupOp (foo {Γ = ε}) Fin.zero)))))
-      (Fin.suc Fin.zero) →
-        proj₁ (proj₂
-          (strongestOp
-            (proj₂
-              (proj₂ (lookupOp (foo {Γ = ε}) (Fin.suc Fin.zero))))))
-  ; clusterEvidence = λ where
-      Fin.zero →
-        clusterAdd refl
-          (record
-            { routing = plan[]
-            ; reorder = perm-empty
-            })
-          wempty refl
-          (clusterAdd refl
-            (record
-              { routing = useOutput plan[]
-              ; reorder = perm-keep perm-empty
-              })
-            wid refl
-            clusterDone)
-  }
+solutionFooValid : Constraint (foo {Γ = ε}) solutionFoo
+solutionFooValid = toWitness {a? = analyze (foo {Γ = ε}) solutionFoo} tt
 
-buildSolutionFooIsFusedFoo :
-  buildScheduled (foo {Γ = ε}) solutionFoo buildSolutionFoo
-    (BuildSolution.schedule buildSolutionFoo)
-    (BuildSolution.resultSelection buildSolutionFoo)
-  ≡ fusedfoo {Γ = ε}
-buildSolutionFooIsFusedFoo = refl
-
-mapInputSelection : AllIn (arr int ◅ arr int ◅ ε) (arr int ◅ ε)
-mapInputSelection = all∷ (step _ ◅ done refl ◅ ε) all[]
-
-mapStrongInput :
-  StrongOpWithInputs (arr int ◅ arr int ◅ ε)
-    ((arr int ◅ ε) ≡> (arr int ◅ ε))
-mapStrongInput =
-  strongOpWithInputs (Map (prim (λ x → x))) mapInputSelection
-
-mapInputRestoration :
-  weakenAllIn (StrongOpWithInputs.inputs mapStrongInput)
-    (StrongOpWithInputs.inputWeakening mapStrongInput) ≡ mapInputSelection
-mapInputRestoration = refl
-
-environmentInputRouting :
-  mergePlanInputs
-    (routeEnvironmentInput
-      {Γ = arr int ◅ arr int ◅ ε} {prefix = arr int ◅ arr int ◅ ε}
-      (step _ ◅ done refl ◅ ε)) ≡
-  all∷ (step _ ◅ step _ ◅ step _ ◅ done refl ◅ ε) all[]
-environmentInputRouting = refl
-
-prefixInputRouting :
-  mergePlanInputs
-    (routePrefixInput
-      {Γ = arr int ◅ ε} {prefix = arr int ◅ arr int ◅ ε}
-      (step _ ◅ done refl ◅ ε)) ≡
-  all∷ (step _ ◅ done refl ◅ ε) all[]
-prefixInputRouting = refl
+optimizeFooIsFusedFoo :
+  optimize (foo {Γ = ε}) solutionFoo solutionFooValid ≡ fusedfoo {Γ = ε}
+optimizeFooIsFusedFoo = refl
