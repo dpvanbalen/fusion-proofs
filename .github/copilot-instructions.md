@@ -13,5 +13,5 @@ You are working in an Agda repository. Follow this loop strictly for every task:
 5. You do not need to fix every hole, only those that the current task asks you to.
 6. Never add 'postulate', 'trustMe', or other tricks to avoid actually proving anything.
 7. Unless specifically instructed otherwise, don't change the language definitions (roughly all datatype definitions before the interpreters section).
-8. You are allowed to 'give up', with a message explaining what you got stuck on, and what the probable causes are, but only as a last resort. If you can identify a clear next step required to work on the current task, work on that step.
+8. You are allowed to 'give up', with a message explaining what you got stuck on, and what the probable causes are, but only as a last resort. If you are about to give up, try to identify what the next step would be if you continued working on the current task. If you can identify such a step, instruct yourself to take it.
 9. Minimize commands that require approval. For example, prefer testing something inside the existing project with ./typecheck over calling agda manually on a temporary file.

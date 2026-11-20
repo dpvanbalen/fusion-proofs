@@ -78,3 +78,33 @@ buildSolutionFooIsFusedFoo :
     (BuildSolution.resultSelection buildSolutionFoo)
   ≡ fusedfoo {Γ = ε}
 buildSolutionFooIsFusedFoo = refl
+
+mapInputSelection : AllIn (arr int ◅ arr int ◅ ε) (arr int ◅ ε)
+mapInputSelection = all∷ (step _ ◅ done refl ◅ ε) all[]
+
+mapStrongInput :
+  StrongOpWithInputs (arr int ◅ arr int ◅ ε)
+    ((arr int ◅ ε) ≡> (arr int ◅ ε))
+mapStrongInput =
+  strongOpWithInputs (Map (prim (λ x → x))) mapInputSelection
+
+mapInputRestoration :
+  weakenAllIn (StrongOpWithInputs.inputs mapStrongInput)
+    (StrongOpWithInputs.inputWeakening mapStrongInput) ≡ mapInputSelection
+mapInputRestoration = refl
+
+environmentInputRouting :
+  mergePlanInputs
+    (routeEnvironmentInput
+      {Γ = arr int ◅ arr int ◅ ε} {prefix = arr int ◅ arr int ◅ ε}
+      (step _ ◅ done refl ◅ ε)) ≡
+  all∷ (step _ ◅ step _ ◅ step _ ◅ done refl ◅ ε) all[]
+environmentInputRouting = refl
+
+prefixInputRouting :
+  mergePlanInputs
+    (routePrefixInput
+      {Γ = arr int ◅ ε} {prefix = arr int ◅ arr int ◅ ε}
+      (step _ ◅ done refl ◅ ε)) ≡
+  all∷ (step _ ◅ done refl ◅ ε) all[]
+prefixInputRouting = refl
