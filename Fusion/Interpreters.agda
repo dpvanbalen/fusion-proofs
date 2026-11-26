@@ -35,6 +35,7 @@ permute' (perm-trans p q) xs = permute' p (permute' q xs)
 ⟦_⟧ₒ : {Γ : ctxt} {τ : ATy} → Op Γ τ → Environment Γ → fromATy τ
 ⟦ Map f ⟧ₒ env = λ (xs , tt) → ⟦ f ⟧ₑ env  ∘ xs , tt
 ⟦ Generate n f ⟧ₒ env = λ tt → ⟦ f ⟧ₑ env , tt
+⟦ Gather ⟧ₒ env = λ (is , (xs , tt)) → xs ∘ is , tt
 
 ⟦_⟧ₗ : {Γ : ctxt} {τ : List ATy'} {n : ℕ} → L Γ τ n → Environment Γ → fromATy'L τ
 ⟦ var x ⟧ₗ env = lookup ATy' env x , tt

@@ -1,6 +1,7 @@
 module Fusion.Example where
 
 open import Data.Fin using (Fin)
+open import Data.Bool using (false)
 open import Data.Star.List using ([]; _∷_)
 open import Data.Star.Pointer using (step; done)
 open import Data.Product using (proj₁; proj₂)
@@ -41,6 +42,8 @@ solutionFoo = record
   ; clusterOf = λ where
       Fin.zero → Fin.zero
       (Fin.suc Fin.zero) → Fin.zero
+  ; outputOrder = λ _ → 0
+  ; fusedAway = λ _ → false
   }
 
 solutionFooValid : Constraint (foo {Γ = ε}) solutionFoo

@@ -86,6 +86,7 @@ weakenEOp (idx x e) w = idx (weakenIdx x w) (weakenEOp e w)
 weakenOp : {Γ Δ : ctxt} {τ : ATy} → Op Γ τ → Weakening Γ Δ → Op Δ τ
 weakenOp (Map f) w = Map (weakenEOp f w)
 weakenOp (Generate n f) w = Generate (weakenEOp n w) (weakenEOp f w)
+weakenOp Gather _ = Gather
 
 weakenL : {Γ Δ : ctxt} {n : ℕ} {τ : List ATy'} → L Γ τ n → Weakening Γ Δ → L Δ τ n
 weakenL (var x) w = var (weakenIdx x w)
@@ -105,6 +106,7 @@ strongestOp (Map f) with strongestEOp f
 strongestOp (Generate n f) with strongestEOp n | strongestEOp f
 ... | Γn , n' , wn | Γf , f' , wf with wboth wn wf
 ... | Δ , wb , wl , wr = Δ , Generate (weakenEOp n' wl) (weakenEOp f' wr) , wb
+strongestOp Gather = [] , Gather , wempty
 
 strongestAllIn : {Γ : ctxt} {τ : List ATy'} → AllIn Γ τ → Σ ctxt λ γ → AllIn γ τ × Weakening γ Γ
 strongestAllIn all[] = [] , all[] , wempty
@@ -131,6 +133,12 @@ lookupOpWithInputs (alet {i = i} bnd scp) ix with splitAt i ix
 ... | inj₂ j = lookupOpWithInputs scp j
 lookupOpWithInputs (op {τ = τ} {Γ = Γ} o ixs) zero = Γ , τ , o , ixs
 
+selectedAllIn :
+  {Γ Δ : ctxt} {a : ATy'} → AllIn Γ Δ → a ∈ Δ → a ∈ Γ
+selectedAllIn (all∷ ix rest) (done refl ◅ _) = ix
+selectedAllIn (all∷ ix rest) (step _ ◅ member) =
+  selectedAllIn rest member
+
 record StrongOpWithInputs (Γ : ctxt) (σ : ATy) : Set where
   field
     operationContext : ctxt
@@ -138,7 +146,7 @@ record StrongOpWithInputs (Γ : ctxt) (σ : ATy) : Set where
     operationWeakening : Weakening operationContext Γ
     inputContext : ctxt
     inputs : AllIn inputContext (AIn σ)
-    inputWeakening : Weakening inputContext Γ
+    inputWeakening : AllIn Γ inputContext
 
 strongOpWithInputs :
   {Γ : ctxt} {σ : ATy} →
@@ -152,19 +160,30 @@ strongOpWithInputs (Map {a = a} f) (all∷ ix all[]) =
     ; operationWeakening = proj₂ (proj₂ opStrong)
     ; inputContext = arr a ◅ ε
     ; inputs = all∷ (done refl ◅ ε) all[]
-    ; inputWeakening = ixw ix
+    ; inputWeakening = all∷ ix all[]
     }
-strongOpWithInputs o ixs
-  with strongestOp o | strongestAllIn ixs
-... | opContext , op' , opWeakening
-    | inputContext , inputs' , inputWeakening =
+strongOpWithInputs (Generate {a = a} size function) all[] =
+  let opStrong = strongestOp (Generate size function)
+  in
   record
-    { operationContext = opContext
-    ; operation = op'
-    ; operationWeakening = opWeakening
-    ; inputContext = inputContext
-    ; inputs = inputs'
-    ; inputWeakening = inputWeakening
+    { operationContext = proj₁ opStrong
+    ; operation = proj₁ (proj₂ opStrong)
+    ; operationWeakening = proj₂ (proj₂ opStrong)
+    ; inputContext = ε
+    ; inputs = all[]
+    ; inputWeakening = all[]
+    }
+strongOpWithInputs (Gather {a = a})
+  (all∷ indices (all∷ values all[])) =
+  record
+    { operationContext = ε
+    ; operation = Gather
+    ; operationWeakening = wempty
+    ; inputContext = arr int ◅ arr a ◅ ε
+    ; inputs =
+        all∷ (done refl ◅ ε)
+          (all∷ (step _ ◅ done refl ◅ ε) all[])
+    ; inputWeakening = all∷ indices (all∷ values all[])
     }
 
 lookupStrongOpWithInputs :

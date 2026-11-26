@@ -503,16 +503,16 @@ private
   inputDependenciesStrong :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
     {Δ Ξ : ctxt} {inputs : List ATy'} →
-    AllIn Δ inputs → Weakening Δ Ξ → Sources l Ξ → Fin n →
+    AllIn Δ inputs → AllIn Ξ Δ → Sources l Ξ → Fin n →
     Data.List.List (Fin n × Fin n)
   inputDependenciesStrong all[] _ _ _ = Data.List.[]
-  inputDependenciesStrong (all∷ ix rest) weakening sources consumer
-    with sourceAt sources (weakenIdx ix weakening)
+  inputDependenciesStrong (all∷ ix rest) selection sources consumer
+    with sourceAt sources (selectedAllIn selection ix)
   ... | externalSource _ =
-    inputDependenciesStrong rest weakening sources consumer
+    inputDependenciesStrong rest selection sources consumer
   ... | operationSource producer _ _ _ =
     (producer , consumer) Data.List.∷
-    inputDependenciesStrong rest weakening sources consumer
+    inputDependenciesStrong rest selection sources consumer
 
   data EdgeInList {n : ℕ} (edge : Fin n × Fin n) :
        Data.List.List (Fin n × Fin n) → Set where
@@ -546,6 +546,7 @@ private
   operationScalarDependencies (Generate size f) sources consumer =
     scalarDependencies size sources consumer Data.List.++
     scalarDependencies f sources consumer
+  operationScalarDependencies Gather sources consumer = Data.List.[]
 
   traceProgram :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {Δ : ctxt}
@@ -679,7 +680,7 @@ data OperationEdgeInList {n : ℕ} (edge : Fin n × Fin n) :
 strongInputDependencies :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
   {Δ Ξ : ctxt} {inputs : List ATy'} →
-  AllIn Δ inputs → Weakening Δ Ξ → Sources l Ξ → Fin n →
+  AllIn Δ inputs → AllIn Ξ Δ → Sources l Ξ → Fin n →
   Data.List.List (Fin n × Fin n)
 strongInputDependencies = inputDependenciesStrong
 

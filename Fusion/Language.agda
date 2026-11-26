@@ -71,6 +71,8 @@ data Op : ctxt → ATy → Set where
       → EOp Γ (a ⇒ b)
       → Op Γ ((arr  a ∷ []) ≡> (arr b ∷ [] ))
   Generate : {Γ : ctxt} {a : ETy} → EOp Γ int → EOp Γ (int ⇒ a) → Op Γ (ret (arr a ∷ []))
+  Gather : {Γ : ctxt} {a : ETy}
+         → Op Γ ((arr int ∷ arr a ∷ []) ≡> (arr a ∷ []))
 
 -- pre-fusion AST
 data L : ctxt → List ATy' → ℕ → Set where
