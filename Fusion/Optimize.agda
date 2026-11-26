@@ -1,3 +1,5 @@
+{-# OPTIONS --allow-unsolved-metas #-}
+
 module Fusion.Optimize where
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
@@ -19,7 +21,7 @@ open import Relation.Binary.Construct.Closure.ReflexiveTransitive
   using (concat; ε; map; _◅_)
 open import Relation.Binary.PropositionalEquality
   using (_≡_; _≢_; cong; refl; subst; sym; trans)
-open import Relation.Nullary.Decidable using (no; yes)
+open import Relation.Nullary.Decidable using (Dec; no; yes)
 
 open import Fusion.Utils
 open import Fusion.Language
@@ -270,17 +272,44 @@ clusterOutputFoldAppend l f c (ix Data.List.∷ left) right prefix
     (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l ix))))
 ... | no _ = clusterOutputFoldAppend l f c left right prefix
 
+data ClusterChoices {n m : ℕ}
+                    (f : Fin n → Fin m) (cl : Fin m) :
+                    Data.List.List (Fin n) → Set where
+  choices[] : ClusterChoices f cl Data.List.[]
+  choices∷ :
+    ∀ {head indices} →
+    Dec (f head ≡ cl) →
+    (choices : ClusterChoices f cl indices) →
+    ClusterChoices f cl (head Data.List.∷ indices)
+
+clusterChoices :
+  {n m : ℕ} (f : Fin n → Fin m) (cl : Fin m) →
+  (indices : Data.List.List (Fin n)) →
+  ClusterChoices f cl indices
+clusterChoices f cl Data.List.[] = choices[]
+clusterChoices f cl (head Data.List.∷ indices) =
+  choices∷ (f head Data.Fin.≟ cl) (clusterChoices f cl indices)
+
+clusterOutputsInOrderChoice :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
+  (l : L Γ τ n) → (f : Fin n → Fin m) → (c : Fin m) →
+  {indices : Data.List.List (Fin n)} →
+  ClusterChoices f c indices → ctxt
+clusterOutputsInOrderChoice l f c choices[] = ε
+clusterOutputsInOrderChoice l f c
+  (choices∷ {head = ix} choice rest)
+  with choice
+... | yes refl =
+  AOut (proj₁ (proj₂ (lookupOp l ix))) ◃◃
+  clusterOutputsInOrderChoice l f c rest
+... | no _ = clusterOutputsInOrderChoice l f c rest
+
 clusterOutputsInOrder :
   {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
   (l : L Γ τ n) → (f : Fin n → Fin m) → (c : Fin m) →
   Data.List.List (Fin n) → ctxt
-clusterOutputsInOrder l f c Data.List.[] = ε
-clusterOutputsInOrder l f c (ix Data.List.∷ indices)
-  with f ix Data.Fin.≟ c
-... | yes refl =
-  AOut (proj₁ (proj₂ (lookupOp l ix))) ◃◃
-  clusterOutputsInOrder l f c indices
-... | no _ = clusterOutputsInOrder l f c indices
+clusterOutputsInOrder l f c indices =
+  clusterOutputsInOrderChoice l f c (clusterChoices f c indices)
 
 clusterOutputFoldShift :
   {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
@@ -323,6 +352,47 @@ clusterOutputFoldInOrder l f c (ix Data.List.∷ indices)
       (clusterOutputFoldInOrder l f c indices))
 ... | no _ = clusterOutputFoldInOrder l f c indices
 
+routeOperationOutputChoice :
+  {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ}
+  {l : L Γ τ n} {a : ATy'} →
+  (f : Fin n → Fin m) → (cl : Fin m) →
+  (producer : Fin n) → (outputs : List ATy') →
+  a ∈ outputs →
+  outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer))) →
+  f producer ≡ cl →
+  {indices : Data.List.List (Fin n)} →
+  (choices : ClusterChoices f cl indices) →
+  FinInList producer indices →
+  MergePlan environment
+    (clusterOutputsInOrderChoice l f cl
+      choices)
+    ε (a ◅ ε)
+routeOperationOutputChoice f cl producer outputs member outputsMatch sameCluster
+  choices[] ()
+routeOperationOutputChoice {l = l} f cl producer outputs member
+  outputsMatch sameCluster
+  (choices∷ {head = head} choice rest) (finHere refl)
+  with choice
+... | yes refl =
+  appendMergePlan
+    (routePrefixInput
+      (subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member))
+    (passOutputs
+      {outputs = clusterOutputsInOrderChoice l f cl rest})
+... | no different = ⊥-elim (different sameCluster)
+routeOperationOutputChoice {l = l} f cl producer outputs member
+  outputsMatch sameCluster
+  (choices∷ {head = head} choice rest) (finThere occurrence)
+  with choice
+... | yes refl =
+  appendMergePlan
+    (passOutputs {outputs = AOut (proj₁ (proj₂ (lookupOp l head)))})
+    (routeOperationOutputChoice f cl producer outputs member
+      outputsMatch sameCluster rest occurrence)
+... | no _ =
+  routeOperationOutputChoice f cl producer outputs member
+    outputsMatch sameCluster rest occurrence
+
 routeOperationOutput :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ}
   {l : L Γ τ n} {a : ATy'} →
@@ -335,27 +405,164 @@ routeOperationOutput :
   FinInList producer indices →
   MergePlan environment (clusterOutputsInOrder l f cl indices) ε (a ◅ ε)
 routeOperationOutput f cl producer outputs member outputsMatch sameCluster
-  Data.List.[] ()
-routeOperationOutput {l = l} f cl producer outputs member outputsMatch sameCluster
-  (head Data.List.∷ indices) (finHere refl)
-  with f head Data.Fin.≟ cl
+  indices occurrence =
+  routeOperationOutputChoice f cl producer outputs member
+    outputsMatch sameCluster (clusterChoices f cl indices) occurrence
+
+routeOperationOutputsChoice :
+  {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
+  {a b : ATy'} →
+  (f : Fin n → Fin m) → (cl : Fin m) →
+  (firstProducer : Fin n) → (firstOutputs : List ATy') →
+  a ∈ firstOutputs →
+  firstOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l firstProducer))) →
+  f firstProducer ≡ cl →
+  (secondProducer : Fin n) → (secondOutputs : List ATy') →
+  b ∈ secondOutputs →
+  secondOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l secondProducer))) →
+  f secondProducer ≡ cl →
+  firstProducer ≢ secondProducer →
+  {indices : Data.List.List (Fin n)} →
+  (choices : ClusterChoices f cl indices) →
+  FinInList firstProducer indices →
+  FinInList secondProducer indices →
+  Σ (List ATy') λ routedInputs →
+    Permutation (a ◅ b ◅ ε) routedInputs ×
+    MergePlan environment
+      (clusterOutputsInOrderChoice l f cl
+        choices)
+      ε routedInputs
+routeOperationOutputsChoice f cl firstProducer firstOutputs firstMember
+  firstMatch firstSame secondProducer secondOutputs secondMember
+  secondMatch secondSame different choices[] () secondOccurrence
+routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
+  firstMember firstMatch firstSame secondProducer secondOutputs
+  secondMember secondMatch secondSame different
+  (choices∷ _ _) (finHere refl) (finHere refl) =
+  ⊥-elim (different refl)
+routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
+  firstMember firstMatch firstSame secondProducer secondOutputs
+  secondMember secondMatch secondSame different
+  (choices∷ choice rest) (finHere refl) (finThere secondOccurrence)
+  with choice
 ... | yes refl =
+  _ , perm-keep (perm-keep perm-empty) ,
   appendMergePlan
     (routePrefixInput
-      (subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member))
-    (passOutputs {outputs = clusterOutputsInOrder l f cl indices})
-... | no different = ⊥-elim (different sameCluster)
-routeOperationOutput {l = l} f cl producer outputs member outputsMatch sameCluster
-  (head Data.List.∷ indices) (finThere occurrence)
+      (subst (λ outputTypes → _ ∈ outputTypes) firstMatch firstMember))
+    (routeOperationOutputChoice f cl secondProducer
+      secondOutputs secondMember secondMatch secondSame
+      rest secondOccurrence)
+... | no notSame = ⊥-elim (notSame firstSame)
+routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
+  firstMember firstMatch firstSame secondProducer secondOutputs
+  secondMember secondMatch secondSame different
+  (choices∷ choice rest) (finThere firstOccurrence) (finHere refl)
+  with choice
+... | yes refl =
+  _ , perm-swap ,
+  appendMergePlan
+    (routePrefixInput
+      (subst (λ outputTypes → _ ∈ outputTypes) secondMatch secondMember))
+    (routeOperationOutputChoice f cl firstProducer
+      firstOutputs firstMember firstMatch firstSame
+      rest firstOccurrence)
+... | no notSame = ⊥-elim (notSame secondSame)
+routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
+  firstMember firstMatch firstSame secondProducer secondOutputs
+  secondMember secondMatch secondSame different
+  (choices∷ {head = head} choice rest)
+  (finThere firstOccurrence) (finThere secondOccurrence)
+  with choice
+... | yes refl =
+  let routed , reorder , plan =
+        routeOperationOutputsChoice f cl firstProducer firstOutputs
+          firstMember firstMatch firstSame
+          secondProducer secondOutputs secondMember
+          secondMatch secondSame different rest
+          firstOccurrence secondOccurrence
+  in routed , reorder ,
+     appendMergePlan
+       (passOutputs {outputs = AOut (proj₁ (proj₂ (lookupOp l head)))})
+       plan
+... | no _ =
+  routeOperationOutputsChoice f cl firstProducer firstOutputs
+    firstMember firstMatch firstSame secondProducer secondOutputs
+    secondMember secondMatch secondSame different rest
+    firstOccurrence secondOccurrence
+
+routeOperationOutputsDecision :
+  {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
+  {a b : ATy'} →
+  (f : Fin n → Fin m) → (cl : Fin m) →
+  (firstProducer : Fin n) → (firstOutputs : List ATy') →
+  a ∈ firstOutputs →
+  firstOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l firstProducer))) →
+  f firstProducer ≡ cl →
+  (secondProducer : Fin n) → (secondOutputs : List ATy') →
+  b ∈ secondOutputs →
+  secondOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l secondProducer))) →
+  f secondProducer ≡ cl →
+  firstProducer ≢ secondProducer →
+  (indices : Data.List.List (Fin n)) →
+  FinInList firstProducer indices →
+  FinInList secondProducer indices →
+  Σ (List ATy') λ routedInputs →
+    Permutation (a ◅ b ◅ ε) routedInputs ×
+    MergePlan environment (clusterOutputsInOrder l f cl indices) ε routedInputs
+routeOperationOutputsDecision f cl firstProducer firstOutputs firstMember firstMatch
+  firstSame secondProducer secondOutputs secondMember secondMatch secondSame
+  different Data.List.[] () secondOccurrence
+routeOperationOutputsDecision {l = l} f cl firstProducer firstOutputs firstMember
+  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
+  secondSame different (head Data.List.∷ indices)
+  (finHere refl) (finHere refl) = ⊥-elim (different refl)
+routeOperationOutputsDecision {l = l} f cl firstProducer firstOutputs firstMember
+  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
+  secondSame different (head Data.List.∷ indices)
+  (finHere refl) (finThere secondOccurrence)
   with f head Data.Fin.≟ cl
 ... | yes refl =
+  _ , perm-keep (perm-keep perm-empty) ,
   appendMergePlan
-    (passOutputs {outputs = AOut (proj₁ (proj₂ (lookupOp l head)))})
-    (routeOperationOutput f cl producer outputs member outputsMatch sameCluster
-      indices occurrence)
+    (routePrefixInput
+      (subst (λ outputTypes → _ ∈ outputTypes) firstMatch firstMember))
+    (routeOperationOutput f cl secondProducer secondOutputs secondMember
+      secondMatch secondSame indices secondOccurrence)
+... | no notSame = ⊥-elim (notSame firstSame)
+routeOperationOutputsDecision {l = l} f cl firstProducer firstOutputs firstMember
+  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
+  secondSame different (head Data.List.∷ indices)
+  (finThere firstOccurrence) (finHere refl)
+  with f head Data.Fin.≟ cl
+... | yes refl =
+  _ , perm-swap ,
+  appendMergePlan
+    (routePrefixInput
+      (subst (λ outputTypes → _ ∈ outputTypes) secondMatch secondMember))
+    (routeOperationOutput f cl firstProducer firstOutputs firstMember
+      firstMatch firstSame indices firstOccurrence)
+... | no notSame = ⊥-elim (notSame secondSame)
+routeOperationOutputsDecision {l = l} f cl firstProducer firstOutputs firstMember
+  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
+  secondSame different (head Data.List.∷ indices)
+  (finThere firstOccurrence) (finThere secondOccurrence)
+  with f head Data.Fin.≟ cl
+... | yes refl =
+  let routed , reorder , plan =
+        routeOperationOutputsDecision f cl firstProducer firstOutputs firstMember
+          firstMatch firstSame secondProducer secondOutputs secondMember
+          secondMatch secondSame different indices
+          firstOccurrence secondOccurrence
+  in routed , reorder ,
+     appendMergePlan
+       (passOutputs {outputs = AOut (proj₁ (proj₂ (lookupOp l head)))})
+       plan
 ... | no _ =
-  routeOperationOutput f cl producer outputs member outputsMatch sameCluster
-    indices occurrence
+  routeOperationOutputsDecision f cl firstProducer firstOutputs firstMember
+    firstMatch firstSame secondProducer secondOutputs secondMember
+    secondMatch secondSame different indices
+    firstOccurrence secondOccurrence
 
 routeOperationOutputs :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
@@ -376,58 +583,15 @@ routeOperationOutputs :
   Σ (List ATy') λ routedInputs →
     Permutation (a ◅ b ◅ ε) routedInputs ×
     MergePlan environment (clusterOutputsInOrder l f cl indices) ε routedInputs
-routeOperationOutputs f cl firstProducer firstOutputs firstMember firstMatch
-  firstSame secondProducer secondOutputs secondMember secondMatch secondSame
-  different Data.List.[] () secondOccurrence
-routeOperationOutputs {l = l} f cl firstProducer firstOutputs firstMember
-  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
-  secondSame different (head Data.List.∷ indices)
-  (finHere refl) (finHere refl) = ⊥-elim (different refl)
-routeOperationOutputs {l = l} f cl firstProducer firstOutputs firstMember
-  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
-  secondSame different (head Data.List.∷ indices)
-  (finHere refl) (finThere secondOccurrence)
-  with f head Data.Fin.≟ cl
-... | yes refl =
-  _ , perm-keep (perm-keep perm-empty) ,
-  appendMergePlan
-    (routePrefixInput
-      (subst (λ outputTypes → _ ∈ outputTypes) firstMatch firstMember))
-    (routeOperationOutput f cl secondProducer secondOutputs secondMember
-      secondMatch secondSame indices secondOccurrence)
-... | no notSame = ⊥-elim (notSame firstSame)
-routeOperationOutputs {l = l} f cl firstProducer firstOutputs firstMember
-  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
-  secondSame different (head Data.List.∷ indices)
-  (finThere firstOccurrence) (finHere refl)
-  with f head Data.Fin.≟ cl
-... | yes refl =
-  _ , perm-swap ,
-  appendMergePlan
-    (routePrefixInput
-      (subst (λ outputTypes → _ ∈ outputTypes) secondMatch secondMember))
-    (routeOperationOutput f cl firstProducer firstOutputs firstMember
-      firstMatch firstSame indices firstOccurrence)
-... | no notSame = ⊥-elim (notSame secondSame)
-routeOperationOutputs {l = l} f cl firstProducer firstOutputs firstMember
-  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
-  secondSame different (head Data.List.∷ indices)
-  (finThere firstOccurrence) (finThere secondOccurrence)
-  with f head Data.Fin.≟ cl
-... | yes refl =
-  let routed , reorder , plan =
-        routeOperationOutputs f cl firstProducer firstOutputs firstMember
-          firstMatch firstSame secondProducer secondOutputs secondMember
-          secondMatch secondSame different indices
-          firstOccurrence secondOccurrence
-  in routed , reorder ,
-     appendMergePlan
-       (passOutputs {outputs = AOut (proj₁ (proj₂ (lookupOp l head)))})
-       plan
-... | no _ =
-  routeOperationOutputs f cl firstProducer firstOutputs firstMember
-    firstMatch firstSame secondProducer secondOutputs secondMember
-    secondMatch secondSame different indices
+routeOperationOutputs f cl firstProducer firstOutputs firstMember
+  firstMatch firstSame secondProducer secondOutputs secondMember
+  secondMatch secondSame different indices
+  firstOccurrence secondOccurrence =
+  routeOperationOutputsChoice f cl firstProducer firstOutputs
+    firstMember firstMatch firstSame
+    secondProducer secondOutputs secondMember
+    secondMatch secondSame different
+    (clusterChoices f cl indices)
     firstOccurrence secondOccurrence
 
 clusterOutputFoldSingletonAdd :
@@ -946,49 +1110,6 @@ scheduleFromChain
 -- proofs
 --------------
 
--- output of ILP solver: assignment of ops to clusters
-data ClusterEvidence {Γ : ctxt} {τ : List ATy'} {n m : ℕ}
-                     (l : L Γ τ n)
-                     (clusterOf : Fin n → Fin m)
-                     (gamma : Fin m → ctxt)
-                     (cl : Fin m)
-                     : Data.List.List (Fin n) → ctxt → ctxt → Set where
-  clusterDone :
-    ∀ {prefix} →
-    ClusterEvidence l clusterOf gamma cl Data.List.[] prefix prefix
-
-  clusterSkip :
-    ∀ {ix indices prefix final} →
-    clusterOf ix ≢ cl →
-    ClusterEvidence l clusterOf gamma cl indices prefix final →
-    ClusterEvidence l clusterOf gamma cl (ix Data.List.∷ indices) prefix final
-
-  clusterAdd :
-    ∀ {ix indices prefix final α β} →
-    clusterOf ix ≡ cl →
-    (split : SplitAllIn
-      (gamma cl)
-      prefix
-      α
-      β
-      (AIn (proj₁ (proj₂ (lookupStrongOpWithInputs l ix))))) →
-    (inputEnvironment :
-      AllIn
-        (prefix ◃◃ gamma cl)
-        (StrongOpWithInputs.inputContext
-          (proj₂ (proj₂ (lookupStrongOpWithInputs l ix))))) →
-    composeAllIn inputEnvironment
-      (StrongOpWithInputs.inputs
-        (proj₂ (proj₂ (lookupStrongOpWithInputs l ix))))
-    ≡
-    unpermuteAllIn
-      (SplitAllIn.reorder split)
-      (mergePlanInputs (SplitAllIn.routing split)) →
-    ClusterEvidence l clusterOf gamma cl indices
-      (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l ix))))
-      final →
-    ClusterEvidence l clusterOf gamma cl (ix Data.List.∷ indices) prefix final
-
 fusibleOrderEdge :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   (s : Solution l) → (producer consumer : Fin n) →
@@ -1063,27 +1184,6 @@ clusterEnvironmentChain l record
   chainStep refl
     (clusterEnvironmentStep l clusterOf)
 
-record BuildSolution {Γ : ctxt} {τ : List ATy'} {n : ℕ}
-                     (l : L Γ τ n) (s : Solution l) : Set where
-  field
-    schedule :
-      ClusterSchedule (clusterEnvironment l s)
-        (outputsForCluster l (Solution.clusterOf s))
-        (allFin (Solution.m s)) Γ
-        (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ)
-    resultSelection :
-      AllIn (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ) τ
-    operationEnvironment :
-      (ix : Fin n) →
-      Op
-        (clusterEnvironment l s (Solution.clusterOf s ix))
-        (proj₁ (proj₂ (lookupOp l ix)))
-    clusterEvidence :
-      (cl : Fin (Solution.m s)) →
-      ClusterEvidence l (Solution.clusterOf s)
-        (clusterEnvironment l s) cl (allFin n) ε
-        (outputsForCluster l (Solution.clusterOf s) cl)
-
 deriveClusterSchedule :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) →
@@ -1098,12 +1198,20 @@ sourceInBuildContext :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {a : ATy'} →
   (l : L Γ τ n) → (s : Solution l) → ValueSource l a →
   a ∈ (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ)
+{-# INLINE sourceInBuildContext #-}
 sourceInBuildContext l s (externalSource ix) =
   weakenIdx ix (wnos wid)
 sourceInBuildContext l s (operationSource ix outputs member outputsMatch) =
   appendLeftMember
     (operationOutputInAllClusters l (Solution.clusterOf s) ix
       (subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member))
+
+sourceInBuildContextExternal :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {a : ATy'} →
+  (l : L Γ τ n) → (s : Solution l) → (member : a ∈ Γ) →
+  sourceInBuildContext l s (externalSource member) ≡
+  weakenIdx member (wnos wid)
+sourceInBuildContextExternal l s member = refl
 
 sourcesInBuildContext :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {Δ : ctxt} →
@@ -1116,11 +1224,19 @@ sourcesInBuildContext l s (sources∷ source rest) =
 
 deriveResultSelection :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
-  (l : L Γ τ n) → (s : Solution l) → Constraint l s →
+  (l : L Γ τ n) → (s : Solution l) → (valid : Constraint l s) →
   AllIn (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ) τ
 deriveResultSelection l s valid =
   sourcesInBuildContext l s
     (DataflowGraph.resultSources (dataflowGraph l))
+
+deriveResultSelectionDefinition :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) → (valid : Constraint l s) →
+  deriveResultSelection l s valid ≡
+  sourcesInBuildContext l s
+    (DataflowGraph.resultSources (dataflowGraph l))
+deriveResultSelectionDefinition l s valid = refl
 
 splitInfusibleOrderAppend :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
@@ -1191,11 +1307,130 @@ deriveOperationEnvironment l s (_ , (_ , (scalarOrders , _))) ix =
     (DataflowGraph.operationContexts (dataflowGraph l) ix)
     (scalarOrders ix)
 
+selectSources :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
+  {Δ inputs : ctxt} →
+  AllIn Δ inputs → Sources l Δ → Sources l inputs
+selectSources all[] sources = sources[]
+selectSources (all∷ member rest) sources =
+  sources∷ (sourceAt sources member) (selectSources rest sources)
+
+data InputSourceLocation
+     {Γ : ctxt} {τ : List ATy'} {n : ℕ}
+     (l : L Γ τ n) (s : Solution l)
+     (cl : Fin (Solution.m s)) (consumer : Fin n)
+     (prior : Data.List.List (Fin n)) (prefix : ctxt)
+     (prefixMatch :
+       clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix)
+     (earlier :
+       ∀ {producer} →
+       FinBefore producer consumer → FinInList producer prior)
+     {a : ATy'} :
+     a ∈ (prefix ◃◃ clusterEnvironment l s cl) →
+     ValueSource l a → Set where
+  externalInput :
+    (external : a ∈ Γ) →
+    (source : ValueSource l a) →
+    source ≡ externalSource external →
+    InputSourceLocation l s cl consumer prior prefix prefixMatch earlier
+    (appendRightMember
+      {Γ = prefix}
+      {Δ = clusterEnvironment l s cl}
+      (appendRightMember
+        {Γ = outputsBeforeCluster l (Solution.clusterOf s) cl}
+        {Δ = Γ}
+        external))
+      source
+
+  prefixInputSource :
+    (producer : Fin n) → (outputs : List ATy') →
+    (member : a ∈ outputs) →
+    (outputsMatch :
+      outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer)))) →
+    (producerBefore : FinBefore producer consumer) →
+    (producerSame : Solution.clusterOf s producer ≡ cl) →
+    (source : ValueSource l a) →
+    source ≡ operationSource producer outputs member outputsMatch →
+    InputSourceLocation l s cl consumer prior prefix prefixMatch earlier
+      (appendLeftMember
+        {Γ = prefix}
+        {Δ = clusterEnvironment l s cl}
+        (operationSourceInScannedPrefix l (Solution.clusterOf s)
+          cl consumer prior prefix prefixMatch earlier
+          member outputsMatch
+          producerBefore producerSame))
+      source
+
+  priorClusterInputSource :
+    (producer : Fin n) → (outputs : List ATy') →
+    (member : a ∈ outputs) →
+    (outputsMatch :
+      outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer)))) →
+    (clusterMember :
+      FinInList (Solution.clusterOf s producer)
+        (clustersBefore (Solution.clusterOf s consumer))) →
+    (consumerSame : Solution.clusterOf s consumer ≡ cl) →
+    (source : ValueSource l a) →
+    source ≡ operationSource producer outputs member outputsMatch →
+    InputSourceLocation l s cl consumer prior prefix prefixMatch earlier
+      (appendRightMember
+        {Γ = prefix}
+        {Δ = clusterEnvironment l s cl}
+        (appendLeftMember
+          {Γ =
+            outputsBeforeCluster l (Solution.clusterOf s) cl}
+          {Δ = Γ}
+          (subst
+            (λ consumerCluster →
+              a ∈ outputsBeforeCluster l (Solution.clusterOf s)
+                consumerCluster)
+            consumerSame
+            (operationOutputBeforeCluster l (Solution.clusterOf s)
+              consumer producer clusterMember
+              (subst (λ outputTypes → a ∈ outputTypes)
+                outputsMatch member)))))
+      source
+
+data InputSourceLocations
+     {Γ : ctxt} {τ : List ATy'} {n : ℕ}
+     (l : L Γ τ n) (s : Solution l)
+     (cl : Fin (Solution.m s)) (consumer : Fin n)
+     (prior : Data.List.List (Fin n)) (prefix : ctxt)
+     (prefixMatch :
+       clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix)
+     (earlier :
+       ∀ {producer} →
+       FinBefore producer consumer → FinInList producer prior) :
+     {inputs : ctxt} →
+     AllIn (prefix ◃◃ clusterEnvironment l s cl) inputs →
+     Sources l inputs → Set where
+  inputSources[] :
+    InputSourceLocations l s cl consumer prior prefix prefixMatch earlier
+      {inputs = ε}
+      all[] sources[]
+
+  inputSources∷ :
+    ∀ {a inputs member rest source sources} →
+    InputSourceLocation l s cl consumer prior prefix prefixMatch earlier
+      member source →
+    InputSourceLocations l s cl consumer prior prefix prefixMatch earlier
+      rest sources →
+    InputSourceLocations l s cl consumer prior prefix prefixMatch earlier
+      {inputs = a ◅ inputs}
+      (all∷ member rest) (sources∷ source sources)
+
 record OperationInputEvidence
        {Γ : ctxt} {τ : List ATy'} {n : ℕ}
        (l : L Γ τ n) (s : Solution l)
        (cl : Fin (Solution.m s))
        (ix : Fin n) (prefix : ctxt)
+       (prior : Data.List.List (Fin n))
+       (prefixMatch :
+         clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix)
+       (earlier :
+         ∀ {producer} →
+         FinBefore producer ix → FinInList producer prior)
+       (sameCluster : Solution.clusterOf s ix ≡ cl)
        (entry : Σ ctxt λ Δ →
          Σ ATy λ σ → Op Δ σ × AllIn Δ (AIn σ))
        (strong : StrongOpWithInputs
@@ -1217,40 +1452,123 @@ record OperationInputEvidence
       unpermuteAllIn
         (SplitAllIn.reorder inputSplit)
         (mergePlanInputs (SplitAllIn.routing inputSplit))
+    entryMatch : lookupOpWithInputs l ix ≡ entry
+    operationSources : Sources l (proj₁ entry)
+    operationSourcesMatch :
+      operationSources ≡
+      subst (λ context → Sources l context)
+        (cong proj₁ entryMatch)
+        (DataflowGraph.operationContexts (dataflowGraph l) ix)
+    inputSourceLocations :
+      InputSourceLocations l s cl ix prior prefix prefixMatch earlier
+        (composeAllIn inputEnvironment
+          (StrongOpWithInputs.inputs strong))
+        (selectSources
+          (proj₂ (proj₂ (proj₂ entry)))
+          operationSources)
 
-mapInputEvidence :
+data ClusterEvidence
+     {Γ : ctxt} {τ : List ATy'} {n : ℕ}
+     (l : L Γ τ n) (s : Solution l)
+     (cl : Fin (Solution.m s))
+     (prior : Data.List.List (Fin n))
+     : Data.List.List (Fin n) → ctxt → ctxt → Set where
+  clusterDone :
+    ∀ {prefix} →
+    ClusterEvidence l s cl prior Data.List.[] prefix prefix
+
+  clusterSkip :
+    ∀ {ix indices prefix final} →
+    Solution.clusterOf s ix ≢ cl →
+    ClusterEvidence l s cl
+      (prior Data.List.++ Data.List.[ ix ])
+      indices prefix final →
+    ClusterEvidence l s cl prior
+      (ix Data.List.∷ indices) prefix final
+
+  clusterAdd :
+    ∀ {ix indices prefix final}
+      {prefixMatch :
+        clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix}
+      {earlier :
+        ∀ {producer} →
+        FinBefore producer ix → FinInList producer prior} →
+    (sameCluster : Solution.clusterOf s ix ≡ cl) →
+    (evidence :
+      OperationInputEvidence l s cl ix prefix
+        prior prefixMatch earlier sameCluster
+        (lookupOpWithInputs l ix)
+        (proj₂ (proj₂ (lookupStrongOpWithInputs l ix)))) →
+    ClusterEvidence l s cl
+      (prior Data.List.++ Data.List.[ ix ])
+      indices
+      (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l ix))))
+      final →
+    ClusterEvidence l s cl prior
+      (ix Data.List.∷ indices) prefix final
+
+record BuildSolution {Γ : ctxt} {τ : List ATy'} {n : ℕ}
+                     (l : L Γ τ n) (s : Solution l) : Set where
+  field
+    constraint : Constraint l s
+    schedule :
+      ClusterSchedule (clusterEnvironment l s)
+        (outputsForCluster l (Solution.clusterOf s))
+        (allFin (Solution.m s)) Γ
+        (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ)
+    scheduleMatch : schedule ≡ deriveClusterSchedule l s
+    resultSelection :
+      AllIn (allClusterOutputs l (Solution.clusterOf s) ◃◃ Γ) τ
+    resultSelectionMatch :
+      resultSelection ≡ deriveResultSelection l s constraint
+    operationEnvironment :
+      (ix : Fin n) →
+      Op
+        (clusterEnvironment l s (Solution.clusterOf s ix))
+        (proj₁ (proj₂ (lookupOp l ix)))
+    operationEnvironmentMatch :
+      (ix : Fin n) →
+      operationEnvironment ix ≡
+      deriveOperationEnvironment l s constraint ix
+    clusterEvidence :
+      (cl : Fin (Solution.m s)) →
+      ClusterEvidence l s cl Data.List.[] (allFin n) ε
+        (outputsForCluster l (Solution.clusterOf s) cl)
+
+mapInputEvidenceExternal :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
   {s : Solution l} {a b : ETy} →
   (cl : Fin (Solution.m s)) → (ix : Fin n) → (prefix : ctxt) →
   (Δ : ctxt) → (function : EOp Δ (a ⇒ b)) →
   (inputIndex : arr a ∈ Δ) →
+  (external : arr a ∈ Γ) →
   (sources : Sources l Δ) →
-  (edgeListMatch :
-    strongInputDependencies
-      (StrongOpWithInputs.inputs
-        (strongOpWithInputs (Map function) (all∷ inputIndex all[])))
-      (StrongOpWithInputs.inputWeakening
-        (strongOpWithInputs (Map function) (all∷ inputIndex all[])))
-      sources ix ≡
-    DataflowGraph.operationFusibleEdges (dataflowGraph l) ix) →
-  SourcesBefore ix sources →
-  ((consumer : Fin n) →
-    FusibleOrder s
-      (DataflowGraph.operationFusibleEdges (dataflowGraph l) consumer)) →
+  sourceAt sources inputIndex ≡ externalSource external →
+  (entryMatch :
+    lookupOpWithInputs l ix ≡
+      (Δ , ((arr a ◅ ε) ≡> (arr b ◅ ε)) ,
+        Map function , all∷ inputIndex all[])) →
+  (operationSourcesMatch :
+    sources ≡
+    subst (λ context → Sources l context)
+      (cong proj₁ entryMatch)
+      (DataflowGraph.operationContexts (dataflowGraph l) ix)) →
   (prior : Data.List.List (Fin n)) →
-  clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix →
-  (∀ {producer} → FinBefore producer ix → FinInList producer prior) →
-  Solution.clusterOf s ix ≡ cl →
+  (prefixMatch :
+    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
+  (earlier :
+    ∀ {producer} →
+    FinBefore producer ix → FinInList producer prior) →
+  (sameCluster : Solution.clusterOf s ix ≡ cl) →
   OperationInputEvidence l s cl ix prefix
+    prior prefixMatch earlier sameCluster
     (Δ , ((arr a ◅ ε) ≡> (arr b ◅ ε)) ,
       Map function , all∷ inputIndex all[])
     (strongOpWithInputs (Map function) (all∷ inputIndex all[]))
-mapInputEvidence {Γ = Γ} {l = l} {s = s} cl ix prefix Δ function inputIndex
-  sources edgeListMatch sourcesBefore fusibleOrders
-  prior prefixMatch earlier sameCluster
-  with sourceAt sources inputIndex
-   | sourceBeforeAt sources sourcesBefore inputIndex
-... | externalSource external | externalBefore =
+mapInputEvidenceExternal {Γ = Γ} {l = l} {s = s} {a = a}
+  cl ix prefix Δ function inputIndex external
+  sources sourceMatch entryMatch operationSourcesMatch
+  prior prefixMatch earlier sameCluster =
   let
     gammaMember =
       appendRightMember
@@ -1267,15 +1585,69 @@ mapInputEvidence {Γ = Γ} {l = l} {s = s} cl ix prefix Δ function inputIndex
       (cong (unpermuteAllIn (perm-keep perm-empty))
         (routeEnvironmentInputInputs
           {Γ = clusterEnvironment l s cl} {prefix = prefix} gammaMember)))
-... | operationSource producer outputs member outputsMatch
-  | operationBefore .member .outputsMatch producerBefore
-  with Solution.clusterOf s producer Data.Fin.≟ cl
-... | yes refl =
+    entryMatch sources operationSourcesMatch
+    (inputSources∷
+      {a = arr a} {inputs = ε}
+      {member = combinedMember} {rest = all[]}
+      {source = sourceAt sources inputIndex} {sources = sources[]}
+      (externalInput external (sourceAt sources inputIndex) sourceMatch)
+      inputSources[])
+
+mapInputEvidenceOperationChoice :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
+  {s : Solution l} {a b : ETy} →
+  (cl : Fin (Solution.m s)) → (ix : Fin n) → (prefix : ctxt) →
+  (Δ : ctxt) → (function : EOp Δ (a ⇒ b)) →
+  (inputIndex : arr a ∈ Δ) →
+  (sources : Sources l Δ) →
+  (producer : Fin n) → (outputs : List ATy') →
+  (member : arr a ∈ outputs) →
+  (outputsMatch :
+    outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer)))) →
+  (sourceMatch :
+    sourceAt sources inputIndex ≡
+      operationSource producer outputs member outputsMatch) →
+  FinBefore producer ix →
+  (entryMatch :
+    lookupOpWithInputs l ix ≡
+      (Δ , ((arr a ◅ ε) ≡> (arr b ◅ ε)) ,
+        Map function , all∷ inputIndex all[])) →
+  (operationSourcesMatch :
+    sources ≡
+    subst (λ context → Sources l context)
+      (cong proj₁ entryMatch)
+      (DataflowGraph.operationContexts (dataflowGraph l) ix)) →
+  Dec (Solution.clusterOf s producer ≡ cl) →
+  OperationEdgeInList (producer , ix)
+    (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix) →
+  ((consumer : Fin n) →
+    FusibleOrder s
+      (DataflowGraph.operationFusibleEdges (dataflowGraph l) consumer)) →
+  (prior : Data.List.List (Fin n)) →
+  (prefixMatch :
+    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
+  (earlier :
+    ∀ {operation} →
+    FinBefore operation ix → FinInList operation prior) →
+  (sameCluster : Solution.clusterOf s ix ≡ cl) →
+  OperationInputEvidence l s cl ix prefix
+    prior prefixMatch earlier sameCluster
+    (Δ , ((arr a ◅ ε) ≡> (arr b ◅ ε)) ,
+      Map function , all∷ inputIndex all[])
+    (strongOpWithInputs (Map function) (all∷ inputIndex all[]))
+mapInputEvidenceOperationChoice {Γ = Γ} {l = l} {s = s} {a = a}
+  cl ix prefix Δ function inputIndex
+  sources producer outputs member outputsMatch sourceMatch producerBefore
+  entryMatch operationSourcesMatch
+  choice edgeMember
+  fusibleOrders prior prefixMatch earlier sameCluster
+  with choice
+... | yes producerSame =
   let
     prefixMember =
       operationSourceInScannedPrefix l (Solution.clusterOf s) cl ix
         prior prefix prefixMatch earlier member outputsMatch
-        producerBefore refl
+        producerBefore producerSame
     combinedMember =
       appendLeftMember {Δ = clusterEnvironment l s cl} prefixMember
   in
@@ -1289,17 +1661,23 @@ mapInputEvidence {Γ = Γ} {l = l} {s = s} cl ix prefix Δ function inputIndex
       (cong (unpermuteAllIn (perm-keep perm-empty))
         (routePrefixInputInputs {Γ = clusterEnvironment l s cl}
           prefixMember)))
+    entryMatch sources operationSourcesMatch
+    (inputSources∷
+      {a = arr a} {inputs = ε}
+      {member = combinedMember} {rest = all[]}
+      {source = sourceAt sources inputIndex} {sources = sources[]}
+      (prefixInputSource
+        producer outputs member outputsMatch producerBefore producerSame
+        (sourceAt sources inputIndex) sourceMatch)
+      inputSources[])
 ... | no different =
   let
     sourceMember =
       subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member
-    canonicalEdgeMember =
-      subst (OperationEdgeInList (producer , ix))
-        edgeListMatch (operationEdgeHere refl)
     order =
       fusibleOrderEdge s producer ix
         (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix)
-        canonicalEdgeMember (fusibleOrders ix)
+        edgeMember (fusibleOrders ix)
     clusterMember =
       finBeforeClusterMember
         (finBeforeFromNatLE order
@@ -1324,6 +1702,78 @@ mapInputEvidence {Γ = Γ} {l = l} {s = s} cl ix prefix Δ function inputIndex
       (cong (unpermuteAllIn (perm-keep perm-empty))
         (routeEnvironmentInputInputs
           {Γ = clusterEnvironment l s cl} {prefix = prefix} gammaMember)))
+    entryMatch sources operationSourcesMatch
+    (inputSources∷
+      {a = arr a} {inputs = ε}
+      {member = combinedMember} {rest = all[]}
+      {source = sourceAt sources inputIndex} {sources = sources[]}
+      (priorClusterInputSource
+        producer outputs member outputsMatch clusterMember sameCluster
+        (sourceAt sources inputIndex) sourceMatch)
+      inputSources[])
+
+mapInputEvidence :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
+  {s : Solution l} {a b : ETy} →
+  (cl : Fin (Solution.m s)) → (ix : Fin n) → (prefix : ctxt) →
+  (Δ : ctxt) → (function : EOp Δ (a ⇒ b)) →
+  (inputIndex : arr a ∈ Δ) →
+  (sources : Sources l Δ) →
+  (entryMatch :
+    lookupOpWithInputs l ix ≡
+      (Δ , ((arr a ◅ ε) ≡> (arr b ◅ ε)) ,
+        Map function , all∷ inputIndex all[])) →
+  (operationSourcesMatch :
+    sources ≡
+    subst (λ context → Sources l context)
+      (cong proj₁ entryMatch)
+      (DataflowGraph.operationContexts (dataflowGraph l) ix)) →
+  (edgeListMatch :
+    strongInputDependencies
+      (StrongOpWithInputs.inputs
+        (strongOpWithInputs (Map function) (all∷ inputIndex all[])))
+      (StrongOpWithInputs.inputWeakening
+        (strongOpWithInputs (Map function) (all∷ inputIndex all[])))
+      sources ix ≡
+    DataflowGraph.operationFusibleEdges (dataflowGraph l) ix) →
+  SourcesBefore ix sources →
+  ((consumer : Fin n) →
+    FusibleOrder s
+      (DataflowGraph.operationFusibleEdges (dataflowGraph l) consumer)) →
+  (prior : Data.List.List (Fin n)) →
+  (prefixMatch :
+    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
+  (earlier :
+    ∀ {producer} →
+    FinBefore producer ix → FinInList producer prior) →
+  (sameCluster : Solution.clusterOf s ix ≡ cl) →
+  OperationInputEvidence l s cl ix prefix
+    prior prefixMatch earlier sameCluster
+    (Δ , ((arr a ◅ ε) ≡> (arr b ◅ ε)) ,
+      Map function , all∷ inputIndex all[])
+    (strongOpWithInputs (Map function) (all∷ inputIndex all[]))
+mapInputEvidence {Γ = Γ} {l = l} {s = s} cl ix prefix Δ function inputIndex
+  sources entryMatch operationSourcesMatch
+  edgeListMatch sourcesBefore fusibleOrders
+  prior prefixMatch earlier sameCluster
+  with sourceAt sources inputIndex in sourceMatch
+   | sourceBeforeAt sources sourcesBefore inputIndex
+... | externalSource external | externalBefore =
+  mapInputEvidenceExternal cl ix prefix Δ function inputIndex external
+    sources sourceMatch entryMatch operationSourcesMatch
+    prior prefixMatch earlier sameCluster
+... | operationSource producer outputs member outputsMatch
+  | operationBefore .member .outputsMatch producerBefore
+  with Solution.clusterOf s producer Data.Fin.≟ cl
+... | choice =
+  mapInputEvidenceOperationChoice
+    cl ix prefix Δ function inputIndex
+    sources producer outputs member outputsMatch sourceMatch producerBefore
+    entryMatch operationSourcesMatch
+    choice
+    (subst (OperationEdgeInList (producer , ix))
+      edgeListMatch (operationEdgeHere refl))
+    fusibleOrders prior prefixMatch earlier sameCluster
 
 data InputLocation
      {Γ : ctxt} {τ : List ATy'} {n : ℕ}
@@ -1614,6 +2064,23 @@ operationInputEdgesTransport :
   operationInputEdges ix left sources
 operationInputEdgesTransport refl sources = refl
 
+constraintFusibleOrders :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
+  {s : Solution l} →
+  Constraint l s →
+  (ix : Fin n) →
+  FusibleOrder s
+    (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix)
+constraintFusibleOrders (_ , (orders , _)) = orders
+
+constraintOperationTraversals :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
+  {s : Solution l} →
+  Constraint l s → (ix : Fin n) → operationTraversalAt l s ix
+constraintOperationTraversals
+  (_ , (_ , (_ , (_ , (_ , (traversals , _)))))) =
+  traversals
+
 sourcesBeforeTransport :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {ix : Fin n} →
   {left right : ctxt} → (match : left ≡ right) →
@@ -1661,20 +2128,37 @@ gatherInputEvidenceFromLocations :
   {s : Solution l} {a : ETy} →
   (cl : Fin (Solution.m s)) → (ix : Fin n) →
   (prefix : ctxt) → (prior : Data.List.List (Fin n)) →
-  clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix →
+  (prefixMatch :
+    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
   (Δ : ctxt) →
   (indicesIndex : arr int ∈ Δ) → (valuesIndex : arr a ∈ Δ) →
+  (sources : Sources l Δ) →
+  (entryMatch :
+    lookupOpWithInputs l ix ≡
+      (Δ , ((arr int ◅ arr a ◅ ε) ≡> (arr a ◅ ε)) ,
+        Gather , all∷ indicesIndex (all∷ valuesIndex all[]))) →
+  (operationSourcesMatch :
+    sources ≡
+    subst (λ context → Sources l context)
+      (cong proj₁ entryMatch)
+      (DataflowGraph.operationContexts (dataflowGraph l) ix)) →
   (indices : InputLocation l s cl prior (arr int)) →
   (values : InputLocation l s cl prior (arr a)) →
   InputLocationsCompatible indices values →
+  (earlier :
+    ∀ {producer} →
+    FinBefore producer ix → FinInList producer prior) →
+  (sameCluster : Solution.clusterOf s ix ≡ cl) →
   OperationInputEvidence l s cl ix prefix
+    prior prefixMatch earlier sameCluster
     (Δ ,
       ((arr int ◅ arr a ◅ ε) ≡> (arr a ◅ ε)) ,
       Gather , all∷ indicesIndex (all∷ valuesIndex all[]))
     (strongOpWithInputs Gather
       (all∷ indicesIndex (all∷ valuesIndex all[])))
 gatherInputEvidenceFromLocations cl ix prefix prior prefixMatch
-  Δ indicesIndex valuesIndex indices values compatible =
+  Δ indicesIndex valuesIndex sources entryMatch operationSourcesMatch
+  indices values compatible earlier sameCluster =
   let _ , _ , split =
         splitInputLocations prefix prior prefixMatch indices values compatible
       routedInputs =
@@ -1682,6 +2166,8 @@ gatherInputEvidenceFromLocations cl ix prefix prior prefixMatch
           (mergePlanInputs (SplitAllIn.routing split))
   in operationInputEvidence _ _ split routedInputs
        (composeAllInTwoIdentity routedInputs)
+       entryMatch sources operationSourcesMatch
+       {!!}
 
 gatherInputEvidence :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
@@ -1690,6 +2176,15 @@ gatherInputEvidence :
   (Δ : ctxt) →
   (indicesIndex : arr int ∈ Δ) → (valuesIndex : arr a ∈ Δ) →
   (sources : Sources l Δ) →
+  (entryMatch :
+    lookupOpWithInputs l ix ≡
+      (Δ , ((arr int ◅ arr a ◅ ε) ≡> (arr a ◅ ε)) ,
+        Gather , all∷ indicesIndex (all∷ valuesIndex all[]))) →
+  (operationSourcesMatch :
+    sources ≡
+    subst (λ context → Sources l context)
+      (cong proj₁ entryMatch)
+      (DataflowGraph.operationContexts (dataflowGraph l) ix)) →
   (edgeListMatch :
     operationInputEdges ix
       (Δ , ((arr int ◅ arr a ◅ ε) ≡> (arr a ◅ ε)) ,
@@ -1702,17 +2197,22 @@ gatherInputEvidence :
   FusibleOrder s
     (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix) →
   (prior : Data.List.List (Fin n)) →
-  clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix →
-  (∀ {producer} → FinBefore producer ix → FinInList producer prior) →
-  Solution.clusterOf s ix ≡ cl →
+  (prefixMatch :
+    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
+  (earlier :
+    ∀ {producer} →
+    FinBefore producer ix → FinInList producer prior) →
+  (sameCluster : Solution.clusterOf s ix ≡ cl) →
   OperationInputEvidence l s cl ix prefix
+    prior prefixMatch earlier sameCluster
     (Δ , ((arr int ◅ arr a ◅ ε) ≡> (arr a ◅ ε)) ,
       Gather , all∷ indicesIndex (all∷ valuesIndex all[]))
     (strongOpWithInputs Gather
       (all∷ indicesIndex (all∷ valuesIndex all[])))
 gatherInputEvidence {l = l} {s = s} {a = a}
   cl ix prefix Δ indicesIndex valuesIndex
-  sources edgeListMatch sourcesBefore
+  sources entryMatch operationSourcesMatch
+  edgeListMatch sourcesBefore
   (indicesTraversal , (valuesTraversal , ordersDistinct)) fusibleOrder
   prior prefixMatch earlier sameCluster
   with sourceAt sources indicesIndex in indicesSourceMatch
@@ -1723,6 +2223,7 @@ gatherInputEvidence {l = l} {s = s} {a = a}
     | externalSource valuesExternal | externalBefore =
   gatherInputEvidenceFromLocations cl ix prefix prior prefixMatch
     Δ indicesIndex valuesIndex
+    sources entryMatch operationSourcesMatch
     (environmentInput
       (appendRightMember
         {Γ = outputsBeforeCluster l (Solution.clusterOf s) cl}
@@ -1731,7 +2232,7 @@ gatherInputEvidence {l = l} {s = s} {a = a}
       (appendRightMember
         {Γ = outputsBeforeCluster l (Solution.clusterOf s) cl}
         valuesExternal))
-    tt
+    tt earlier sameCluster
 ... | externalSource indicesExternal | externalBefore
     | operationSource valuesProducer valuesOutputs valuesMember valuesMatch
     | operationBefore .valuesMember .valuesMatch valuesBefore
@@ -1739,6 +2240,7 @@ gatherInputEvidence {l = l} {s = s} {a = a}
   rewrite valuesSourceMatch =
   gatherInputEvidenceFromLocations cl ix prefix prior prefixMatch
     Δ indicesIndex valuesIndex
+    sources entryMatch operationSourcesMatch
     (environmentInput
       (appendRightMember
         {Γ = outputsBeforeCluster l (Solution.clusterOf s) cl}
@@ -1749,7 +2251,7 @@ gatherInputEvidence {l = l} {s = s} {a = a}
       (subst (OperationEdgeInList (valuesProducer , ix)) edgeListMatch
         (operationEdgeHere refl))
       fusibleOrder)
-    tt
+    tt earlier sameCluster
 ... | operationSource indicesProducer indicesOutputs indicesMember indicesMatch
     | operationBefore .indicesMember .indicesMatch indicesBefore
     | externalSource valuesExternal | externalBefore
@@ -1757,6 +2259,7 @@ gatherInputEvidence {l = l} {s = s} {a = a}
   rewrite valuesSourceMatch =
   gatherInputEvidenceFromLocations cl ix prefix prior prefixMatch
     Δ indicesIndex valuesIndex
+    sources entryMatch operationSourcesMatch
     (operationInputLocation s cl ix prior
       indicesProducer indicesOutputs indicesMember indicesMatch indicesBefore
       earlier sameCluster
@@ -1776,7 +2279,7 @@ gatherInputEvidence {l = l} {s = s} {a = a}
         fusibleOrder)
       (appendRightMember
         {Γ = outputsBeforeCluster l (Solution.clusterOf s) cl}
-        valuesExternal))
+        valuesExternal)) earlier sameCluster
 ... | operationSource indicesProducer indicesOutputs indicesMember indicesMatch
     | operationBefore .indicesMember .indicesMatch indicesBefore
     | operationSource valuesProducer valuesOutputs valuesMember valuesMatch
@@ -1785,6 +2288,7 @@ gatherInputEvidence {l = l} {s = s} {a = a}
   rewrite valuesSourceMatch =
   gatherInputEvidenceFromLocations cl ix prefix prior prefixMatch
     Δ indicesIndex valuesIndex
+    sources entryMatch operationSourcesMatch
     (operationInputLocation s cl ix prior
       indicesProducer indicesOutputs indicesMember indicesMatch indicesBefore
       earlier sameCluster
@@ -1808,25 +2312,32 @@ gatherInputEvidence {l = l} {s = s} {a = a}
       valuesTraversal valuesBefore
       (subst (OperationEdgeInList (valuesProducer , ix)) edgeListMatch
         (operationEdgeThere (operationEdgeHere refl)))
-      ordersDistinct)
+      ordersDistinct) earlier sameCluster
 
-deriveOperationInputEvidence :
+deriveOperationInputEvidenceAt :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) → Constraint l s →
   (cl : Fin (Solution.m s)) → (ix : Fin n) → (prefix : ctxt) →
   (prior : Data.List.List (Fin n)) →
-  clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix →
-  (∀ {producer} → FinBefore producer ix → FinInList producer prior) →
-  Solution.clusterOf s ix ≡ cl →
-  OperationInputEvidence l s cl ix prefix (lookupOpWithInputs l ix)
-    (proj₂ (proj₂ (lookupStrongOpWithInputs l ix)))
-deriveOperationInputEvidence l s valid cl ix prefix
+  (prefixMatch :
+    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
+  (earlier :
+    ∀ {producer} →
+    FinBefore producer ix → FinInList producer prior) →
+  (sameCluster : Solution.clusterOf s ix ≡ cl) →
+  (entry :
+    Σ ctxt λ Δ → Σ ATy λ σ → Op Δ σ × AllIn Δ (AIn σ)) →
+  lookupOpWithInputs l ix ≡ entry →
+  OperationInputEvidence l s cl ix prefix
+    prior prefixMatch earlier sameCluster entry
+    (strongOpWithInputs
+      (proj₁ (proj₂ (proj₂ entry)))
+      (proj₂ (proj₂ (proj₂ entry))))
+deriveOperationInputEvidenceAt l s valid cl ix prefix
   prior prefixMatch earlier sameCluster
-  with lookupOpWithInputs l ix in lookupMatch | valid
-... | Δ , ((arr int ◅ arr a ◅ ε) ≡> (arr a ◅ ε)) , Gather ,
-  all∷ indicesIndex (all∷ valuesIndex all[])
-  | _ , (fusibleOrders ,
-      (_ , (_ , (_ , (operationTraversals , _))))) =
+  (Δ , ((arr int ◅ arr a ◅ ε) ≡> (arr a ◅ ε)) , Gather ,
+    all∷ indicesIndex (all∷ valuesIndex all[]))
+  lookupMatch =
   let
     sources =
       subst (λ context → Sources l context)
@@ -1834,15 +2345,19 @@ deriveOperationInputEvidence l s valid cl ix prefix
         (DataflowGraph.operationContexts (dataflowGraph l) ix)
   in
   gatherInputEvidence cl ix prefix Δ indicesIndex valuesIndex sources
+    lookupMatch refl
     (operationInputEdgesTransport {ix = ix} lookupMatch
       (DataflowGraph.operationContexts (dataflowGraph l) ix))
     (sourcesBeforeTransport (cong proj₁ lookupMatch)
       (DataflowGraph.operationContexts (dataflowGraph l) ix)
       (DataflowGraph.operationContextSourcesBefore (dataflowGraph l) ix))
-    (operationTraversalAtTransport lookupMatch (operationTraversals ix))
-    (fusibleOrders ix)
+    (operationTraversalAtTransport lookupMatch
+      (constraintOperationTraversals valid ix))
+    (constraintFusibleOrders valid ix)
     prior prefixMatch earlier sameCluster
-... | _ , ret outputs , Generate size function , all[] | _ =
+deriveOperationInputEvidenceAt l s valid cl ix prefix
+  prior prefixMatch earlier sameCluster
+  (_ , ret outputs , Generate size function , all[]) lookupMatch =
   operationInputEvidence ε ε
     (record
       { routing = passOutputs {outputs = prefix}
@@ -1852,18 +2367,47 @@ deriveOperationInputEvidence l s valid cl ix prefix
     (sym
       (cong (unpermuteAllIn perm-empty)
         (passOutputsNoInputs {outputs = prefix})))
-... | Δ , ((arr a ◅ ε) ≡> outputs) , Map function ,
-  all∷ inputIndex all[] | _ , (fusibleOrders , _) =
-      mapInputEvidence cl ix prefix
-        Δ function inputIndex
-        (subst (λ context → Sources l context)
-          (cong proj₁ lookupMatch)
-          (DataflowGraph.operationContexts (dataflowGraph l) ix))
-        (mapEdgeListMatch ix Δ function inputIndex lookupMatch)
-        (sourcesBeforeTransport (cong proj₁ lookupMatch)
-          (DataflowGraph.operationContexts (dataflowGraph l) ix)
-          (DataflowGraph.operationContextSourcesBefore (dataflowGraph l) ix))
-    fusibleOrders prior prefixMatch earlier sameCluster
+    lookupMatch
+    (subst (λ context → Sources l context)
+      (cong proj₁ lookupMatch)
+      (DataflowGraph.operationContexts (dataflowGraph l) ix))
+    refl inputSources[]
+deriveOperationInputEvidenceAt l s valid cl ix prefix
+  prior prefixMatch earlier sameCluster
+  (Δ , ((arr a ◅ ε) ≡> outputs) , Map function ,
+    all∷ inputIndex all[]) lookupMatch =
+  mapInputEvidence cl ix prefix
+    Δ function inputIndex
+    (subst (λ context → Sources l context)
+      (cong proj₁ lookupMatch)
+      (DataflowGraph.operationContexts (dataflowGraph l) ix))
+    lookupMatch refl
+    (mapEdgeListMatch ix Δ function inputIndex lookupMatch)
+    (sourcesBeforeTransport (cong proj₁ lookupMatch)
+      (DataflowGraph.operationContexts (dataflowGraph l) ix)
+      (DataflowGraph.operationContextSourcesBefore (dataflowGraph l) ix))
+    (constraintFusibleOrders valid)
+    prior prefixMatch earlier sameCluster
+
+deriveOperationInputEvidence :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) → Constraint l s →
+  (cl : Fin (Solution.m s)) → (ix : Fin n) → (prefix : ctxt) →
+  (prior : Data.List.List (Fin n)) →
+  (prefixMatch :
+    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
+  (earlier :
+    ∀ {producer} →
+    FinBefore producer ix → FinInList producer prior) →
+  (sameCluster : Solution.clusterOf s ix ≡ cl) →
+  OperationInputEvidence l s cl ix prefix
+    prior prefixMatch earlier sameCluster
+    (lookupOpWithInputs l ix)
+    (proj₂ (proj₂ (lookupStrongOpWithInputs l ix)))
+deriveOperationInputEvidence l s valid cl ix prefix
+  prior prefixMatch earlier sameCluster =
+  deriveOperationInputEvidenceAt l s valid cl ix prefix
+    prior prefixMatch earlier sameCluster (lookupOpWithInputs l ix) refl
 
 deriveClusterEvidenceScanFrom :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
@@ -1874,7 +2418,7 @@ deriveClusterEvidenceScanFrom :
   (prior : Data.List.List (Fin n)) → (prefix : ctxt) →
   clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix →
   (∀ {producer} → FinBefore producer ix → FinInList producer prior) →
-  ClusterEvidence l (Solution.clusterOf s) (clusterEnvironment l s) cl
+  ClusterEvidence l s cl prior
     (ix Data.List.∷ indices) prefix
     (clusterOutputFold l (Solution.clusterOf s) cl
       (ix Data.List.∷ indices) prefix)
@@ -1886,11 +2430,7 @@ deriveClusterEvidenceScanFrom l s valid cl ix Data.List.[] consecutiveOne
         deriveOperationInputEvidence l s valid cl ix prefix prior
           prefixMatch earlier refl
   in
-  clusterAdd refl
-    (OperationInputEvidence.inputSplit evidence)
-    (OperationInputEvidence.inputEnvironment evidence)
-    (OperationInputEvidence.inputRoutingAgreement evidence)
-    clusterDone
+  clusterAdd refl evidence clusterDone
 ... | no differentCluster = clusterSkip differentCluster clusterDone
 deriveClusterEvidenceScanFrom l s valid cl ix
   (next Data.List.∷ indices) (consecutiveCons adjacent rest)
@@ -1901,10 +2441,7 @@ deriveClusterEvidenceScanFrom l s valid cl ix
         deriveOperationInputEvidence l s valid cl ix prefix prior
           prefixMatch earlier refl
   in
-  clusterAdd refl
-    (OperationInputEvidence.inputSplit evidence)
-    (OperationInputEvidence.inputEnvironment evidence)
-    (OperationInputEvidence.inputRoutingAgreement evidence)
+  clusterAdd refl evidence
     (deriveClusterEvidenceScanFrom l s valid cl next indices rest
       (prior Data.List.++ Data.List.[ ix ])
       (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l ix))))
@@ -1939,13 +2476,13 @@ deriveClusterEvidence :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) → Constraint l s →
   (cl : Fin (Solution.m s)) →
-  ClusterEvidence l (Solution.clusterOf s) (clusterEnvironment l s) cl
+  ClusterEvidence l s cl Data.List.[]
     (allFin n) ε (outputsForCluster l (Solution.clusterOf s) cl)
 deriveClusterEvidence {n = Data.Nat.zero} l s valid cl = clusterDone
 deriveClusterEvidence {n = Data.Nat.suc Data.Nat.zero} l s valid cl =
   subst
     (λ indices →
-      ClusterEvidence l (Solution.clusterOf s) (clusterEnvironment l s) cl
+      ClusterEvidence l s cl Data.List.[]
         indices ε (clusterOutputFold l (Solution.clusterOf s) cl indices ε))
     (sym (allFinSuccessor Data.Nat.zero))
     (deriveClusterEvidenceScanFrom l s valid cl zero Data.List.[]
@@ -1953,7 +2490,7 @@ deriveClusterEvidence {n = Data.Nat.suc Data.Nat.zero} l s valid cl =
 deriveClusterEvidence {n = Data.Nat.suc (Data.Nat.suc n)} l s valid cl =
   subst
     (λ indices →
-      ClusterEvidence l (Solution.clusterOf s) (clusterEnvironment l s) cl
+      ClusterEvidence l s cl Data.List.[]
         indices ε (clusterOutputFold l (Solution.clusterOf s) cl indices ε))
     (sym (allFinSuccessor (Data.Nat.suc n)))
     (deriveClusterEvidenceScanFrom l s valid cl zero
@@ -1969,9 +2506,13 @@ deriveBuildSolution :
   (l : L Γ τ n) → (s : Solution l) →
   Constraint l s → BuildSolution l s
 deriveBuildSolution l s valid = record
-  { schedule = deriveClusterSchedule l s
+  { constraint = valid
+  ; schedule = deriveClusterSchedule l s
+  ; scheduleMatch = refl
   ; resultSelection = deriveResultSelection l s valid
+  ; resultSelectionMatch = refl
   ; operationEnvironment = deriveOperationEnvironment l s valid
+  ; operationEnvironmentMatch = λ ix → refl
   ; clusterEvidence = deriveClusterEvidence l s valid
   }
 
@@ -2006,8 +2547,9 @@ buildClusterScan :
   (l : L Γ τ n) → (s : Solution l) →
   (plan : BuildSolution l s) → (cl : Fin (Solution.m s)) →
   {indices : Data.List.List (Fin n)} →
+  {prior : Data.List.List (Fin n)} →
   {prefix final : ctxt} →
-  ClusterEvidence l (Solution.clusterOf s) (clusterEnvironment l s) cl
+  ClusterEvidence l s cl prior
     indices prefix final →
   BuiltCluster (clusterEnvironment l s cl) prefix →
   BuiltCluster (clusterEnvironment l s cl) final
@@ -2015,20 +2557,28 @@ buildClusterScan l s plan cl clusterDone built = built
 buildClusterScan l s plan cl (clusterSkip _ rest) built =
   buildClusterScan l s plan cl rest built
 buildClusterScan l s plan cl
-  (clusterAdd {ix = ix} sameCluster split _ _ rest) noCluster =
+  (clusterAdd {ix = ix} sameCluster evidence rest) noCluster =
   buildClusterScan l s plan cl rest
     (hasCluster
       (sop (weakenedOpAtCluster l s plan cl ix sameCluster))
       (unpermuteAllIn
-        (SplitAllIn.reorder split)
-        (mergePlanInputs (SplitAllIn.routing split))))
+        (SplitAllIn.reorder
+          (OperationInputEvidence.inputSplit evidence))
+        (mergePlanInputs
+          (SplitAllIn.routing
+            (OperationInputEvidence.inputSplit evidence)))))
 buildClusterScan l s plan cl
-  (clusterAdd {ix = ix} sameCluster split _ _ rest) (hasCluster built inputs) =
+  (clusterAdd {ix = ix} sameCluster evidence rest)
+  (hasCluster built inputs) =
   buildClusterScan l s plan cl rest
     (hasCluster
-      (consCluster built (weakenedOpAtCluster l s plan cl ix sameCluster) split)
+      (consCluster built
+        (weakenedOpAtCluster l s plan cl ix sameCluster)
+        (OperationInputEvidence.inputSplit evidence))
       (appendAllIn inputs
-        (mergePlanEnvironmentInputs (SplitAllIn.routing split))))
+        (mergePlanEnvironmentInputs
+          (SplitAllIn.routing
+            (OperationInputEvidence.inputSplit evidence)))))
 
 builtClusterToK : {Γ outputs : ctxt} → BuiltCluster Γ outputs → K Γ outputs
 builtClusterToK noCluster = unit
