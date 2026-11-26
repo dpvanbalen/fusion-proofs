@@ -17,6 +17,32 @@ open import Fusion.Language
 open import Fusion.Internal using (lookupOp; lookupOpWithInputs)
 open import Fusion.Dataflow public
 
+-- ILP constraints represented in this module.
+-- Variable encoding:
+--   pi_i = toN (Solution.clusterOf s i)
+--   m_i  = 1 iff Solution.fusedAway s i is true
+--   d^o_i = Solution.outputOrder s i
+--   x_ij = 0 iff pi_i = pi_j; x_ij is otherwise implicit
+--   g is gatherCount l, and L_G is gatherLabel l G.
+-- F and I are the fusible and infusible dataflow edges, respectively.
+--
+--   0 <= pi_i <= n                                  : Constraint
+--   pi_i <= pi_j, (i,j) in F                        : FusibleOrder
+--   pi_i < pi_j, (i,j) in I                         : InfusibleOrder
+--   pi_i = pi_j => d^o_i = d^i_j, (i,j) in F        : inputTraversal
+--   pi_i != pi_j => m_i = 0, (i,j) in F             : inputTraversal
+--   m_i = 0, (i,j) in I                             : infusibleMaterialization
+--   0 <= d^o_i <= 1 + g * m_i                       : TraversalConstraint,
+--                                                      manifestOutputOrder
+--   d^i_Map = d^o_Map                                : operationTraversal
+--   d^i_G(indices) = d^o_G                           : operationTraversal
+--   d^i_G(values) = L_G                              : operationTraversal
+--   d^o_G != L_G                                     : operationTraversal
+--
+-- The Bool encoding makes 0 <= m_i <= 1 automatic. No cost function or
+-- separate x_ij variable is represented here.
+
+-- g = countGathers l indices: the number of Gather operations in indices.
 countGathers :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → Data.List.List (Fin n) → ℕ
@@ -26,10 +52,12 @@ countGathers l (ix Data.List.∷ rest) with lookupOp l ix
 ... | _ , _ , Generate _ _ = countGathers l rest
 ... | _ , _ , Gather = Data.Nat.suc (countGathers l rest)
 
+-- g = the number of Gather operations in the program.
 gatherCount :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} → L Γ τ n → ℕ
 gatherCount {n = n} l = countGathers l (allFin n)
 
+-- L_G is the unique Gather label in {2, ..., g + 1}.
 gatherLabel :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} → L Γ τ n → Fin n → ℕ
 gatherLabel {n = n} l ix =
@@ -45,6 +73,7 @@ gatherLabel {n = n} l ix =
 -- operation has output order 0 or 1; an unfused dependency is materialized.
 -- Fused inputs must match the consumer's required order: Map and Gather's
 -- index input use the output order, while Gather's source uses its label.
+-- A Gather's output order cannot equal that Gather's own unique label.
 -- The checked edges are DataflowGraph.operationFusibleEdges and
 -- operationInfusibleEdges, computed per consumer in Fusion.Dataflow. Fusible
 -- edges come from strengthened operation-produced array inputs; infusible edges
@@ -53,6 +82,8 @@ gatherLabel {n = n} l ix =
 -- There is no separate bound on m or requirement that clusters be nonempty or
 -- connected. The paper's other ILP variables, constraints and objective are
 -- not represented here; no equivalence with the full ILP is claimed.
+-- ILP variable carrier:
+--   clusterOf = pi, outputOrder = d^o, fusedAway = m.
 record Solution {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) : Set where
   field
     m : ℕ -- number of clusters
@@ -74,6 +105,7 @@ clustersBefore {m = Data.Nat.suc m} zero = Data.List.[]
 clustersBefore {m = Data.Nat.suc m} (suc c) =
   inject₁ c Data.List.∷ Data.List.map inject₁ (clustersBefore c)
 
+-- pi_i <= pi_j for every fusible edge (i,j) in F.
 FusibleOrder :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   Solution l → Data.List.List (Fin n × Fin n) → Set
@@ -83,6 +115,7 @@ FusibleOrder s ((producer , consumer) Data.List.∷ edges) =
   toℕ (Solution.clusterOf s consumer) ×
   FusibleOrder s edges
 
+-- pi_i < pi_j for every infusible edge (i,j) in I.
 InfusibleOrder :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   Solution l → Data.List.List (Fin n × Fin n) → Set
@@ -93,6 +126,8 @@ InfusibleOrder s ((producer , consumer) Data.List.∷ edges) =
     (clustersBefore (Solution.clusterOf s consumer)) ×
   InfusibleOrder s edges
 
+-- d^o_i <= 1 + g * m_i.
+-- For a manifest array, m_i = 0 forces the output order to be 0 or 1.
 manifestOutputOrder :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   Solution l → Fin n → Set
@@ -100,6 +135,9 @@ manifestOutputOrder s ix with Solution.fusedAway s ix
 ... | false = Solution.outputOrder s ix ≤ 1
 ... | true = ⊤
 
+-- For an operation-produced array input of j from i:
+--   pi_i = pi_j => d^o_i = d^i_j
+--   pi_i != pi_j => m_i = 0
 inputTraversal :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
   {a : ATy'} →
@@ -110,15 +148,11 @@ inputTraversal s consumer required (operationSource producer _ _ _)
 ... | yes _ = Solution.outputOrder s producer ≡ required
 ... | no _ = Solution.fusedAway s producer ≡ false
 
-gatherInputSourcesDistinct :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {a : ATy'} →
-  ValueSource l (arr int) → ValueSource l a → Set
-gatherInputSourcesDistinct
-  (operationSource first _ _ _) (operationSource second _ _ _) =
-  first ≢ second
-gatherInputSourcesDistinct _ _ = ⊤
-
+-- Operation-specific traversal equations:
+--   Map:    d^i_Map = d^o_Map
+--   Gather: d^i_G(indices) = d^o_G
+--           d^i_G(values) = L_G
+--           d^o_G != L_G
 operationTraversal :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   (s : Solution l) → (consumer : Fin n) →
@@ -134,9 +168,9 @@ operationTraversal {l = l} s consumer Gather
     (sourceAt sources indices) ×
   (inputTraversal s consumer (gatherLabel l consumer)
     (sourceAt sources values) ×
-   gatherInputSourcesDistinct (sourceAt sources indices)
-     (sourceAt sources values))
+   (Solution.outputOrder s consumer ≢ gatherLabel l consumer))
 
+-- m_i = 0 for every producer i of an infusible edge (i,j) in I.
 infusibleMaterialization :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   Solution l → Data.List.List (Fin n × Fin n) → Set
@@ -145,6 +179,7 @@ infusibleMaterialization s ((producer , _) Data.List.∷ edges) =
   (Solution.fusedAway s producer ≡ false) ×
   infusibleMaterialization s edges
 
+-- Apply the operation-specific traversal equations at operation ix.
 operationTraversalAt :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) → Fin n → Set
@@ -155,6 +190,10 @@ operationTraversalAt l s ix =
     (proj₂ (proj₂ (proj₂ entry)))
     (DataflowGraph.operationContexts (dataflowGraph l) ix)
 
+-- Combined traversal constraints:
+--   0 <= d^o_i <= 1 + g * m_i
+--   operation-specific input/output traversal equations
+--   m_i = 0 for infusible dependencies
 TraversalConstraint :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → Solution l → Set
@@ -164,6 +203,9 @@ TraversalConstraint {n = n} l s =
    (((ix : Fin n) → operationTraversalAt l s ix) ×
     ((ix : Fin n) → infusibleMaterialization s (operationInfusibleEdges l ix))))
 
+-- All represented constraints:
+--   0 <= pi_i <= n
+--   FusibleOrder, InfusibleOrder, and TraversalConstraint.
 Constraint : {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
              (l : L Γ τ n) → Solution l → Set
 Constraint {n = n} l s =
@@ -174,6 +216,7 @@ Constraint {n = n} l s =
    (((ix : Fin n) → InfusibleOrder s (operationInfusibleEdges l ix)) ×
     TraversalConstraint l s))
 
+-- Decides membership used to encode pi_i < pi_j via prior clusters.
 decideFinInList :
   {n : ℕ} → (ix : Fin n) → (indices : Data.List.List (Fin n)) →
   Dec (FinInList ix indices)
@@ -187,6 +230,7 @@ decideFinInList ix (head Data.List.∷ rest)
     (finHere refl) → ix≢head refl
     (finThere member) → ¬member member
 
+-- Decides: pi_i <= pi_j for every (i,j) in the given F-edge list.
 decideFusibleOrder :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   (s : Solution l) → (edges : Data.List.List (Fin n × Fin n)) →
@@ -200,6 +244,7 @@ decideFusibleOrder s ((producer , consumer) Data.List.∷ edges)
 ... | no ¬edge | _ = no λ { (edge , _) → ¬edge edge }
 ... | yes _ | no ¬rest = no λ { (_ , rest) → ¬rest rest }
 
+-- Decides: pi_i < pi_j for every (i,j) in the given I-edge list.
 decideInfusibleOrder :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   (s : Solution l) → (edges : Data.List.List (Fin n × Fin n)) →
@@ -214,6 +259,7 @@ decideInfusibleOrder s ((producer , consumer) Data.List.∷ edges)
 ... | no ¬edge | _ = no λ { (edge , _) → ¬edge edge }
 ... | yes _ | no ¬rest = no λ { (_ , rest) → ¬rest rest }
 
+-- Decides: m_i = 0.
 decideMaterialized :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   (s : Solution l) → (ix : Fin n) →
@@ -222,6 +268,7 @@ decideMaterialized s ix with Solution.fusedAway s ix
 ... | false = yes refl
 ... | true = no λ ()
 
+-- Decides: d^o_i <= 1 when m_i = 0.
 decideManifestOutputOrder :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   (s : Solution l) → (ix : Fin n) → Dec (manifestOutputOrder s ix)
@@ -229,6 +276,7 @@ decideManifestOutputOrder s ix with Solution.fusedAway s ix
 ... | false = Solution.outputOrder s ix ≤? 1
 ... | true = yes tt
 
+-- Decides the fused-order equality or materialization rule for an input.
 decideInputTraversal :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
   {a : ATy'} →
@@ -240,23 +288,17 @@ decideInputTraversal s consumer required (operationSource producer _ _ _)
 ... | yes _ = Solution.outputOrder s producer Data.Nat.≟ required
 ... | no _ = decideMaterialized s producer
 
-decideGatherInputSourcesDistinct :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {a : ATy'} →
-  (first : ValueSource l (arr int)) → (second : ValueSource l a) →
-  Dec (gatherInputSourcesDistinct first second)
-decideGatherInputSourcesDistinct
-  (operationSource first _ _ _) (operationSource second _ _ _)
-  with first Data.Fin.≟ second
-... | yes refl = no λ different → different refl
+-- Decides: d^o_G != L_G.
+decideGatherOutputOrder :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) → (consumer : Fin n) →
+  Dec (Solution.outputOrder s consumer ≢ gatherLabel l consumer)
+decideGatherOutputOrder l s consumer
+  with Solution.outputOrder s consumer Data.Nat.≟ gatherLabel l consumer
+... | yes same = no λ different → different same
 ... | no different = yes different
-decideGatherInputSourcesDistinct (externalSource _) (externalSource _) =
-  yes tt
-decideGatherInputSourcesDistinct (externalSource _) (operationSource _ _ _ _) =
-  yes tt
-decideGatherInputSourcesDistinct (operationSource _ _ _ _) (externalSource _) =
-  yes tt
 
+-- Decides the operation-specific traversal equations.
 decideOperationTraversal :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   (s : Solution l) → (consumer : Fin n) →
@@ -276,9 +318,9 @@ decideOperationTraversal {l = l} s consumer Gather
     (decideAnd
       (decideInputTraversal s consumer (gatherLabel l consumer)
         (sourceAt sources values))
-      (decideGatherInputSourcesDistinct
-        (sourceAt sources indices) (sourceAt sources values)))
+      (decideGatherOutputOrder l s consumer))
 
+-- Decides: m_i = 0 for every producer i in the given I-edge list.
 decideInfusibleMaterialization :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
   (s : Solution l) → (edges : Data.List.List (Fin n × Fin n)) →
@@ -288,6 +330,7 @@ decideInfusibleMaterialization s ((producer , _) Data.List.∷ edges) =
   decideAnd (decideMaterialized s producer)
     (decideInfusibleMaterialization s edges)
 
+-- Decides the operation traversal constraints for one operation.
 decideOperationTraversalAt :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) → (ix : Fin n) →
@@ -299,6 +342,7 @@ decideOperationTraversalAt l s ix =
     (proj₂ (proj₂ (proj₂ entry)))
     (DataflowGraph.operationContexts (dataflowGraph l) ix)
 
+-- Decides the combined order and materialization constraints.
 decideTraversalConstraint :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → (s : Solution l) → Dec (TraversalConstraint l s)
@@ -313,6 +357,7 @@ decideTraversalConstraint {n = n} l s =
           (λ ix → infusibleMaterialization s (operationInfusibleEdges l ix))
           (λ ix → decideInfusibleMaterialization s (operationInfusibleEdges l ix)))))
 
+-- Decides all represented cluster and traversal constraints in Constraint.
 analyze : {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
           (l : L Γ τ n) → (s : Solution l) → Dec (Constraint l s)
 analyze {n = n} l s =

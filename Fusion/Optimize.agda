@@ -1412,6 +1412,23 @@ compatibleWithEnvironment :
 compatibleWithEnvironment (environmentInput _) _ = tt
 compatibleWithEnvironment (prefixInput _ _ _ _ _ _) _ = tt
 
+inputTraversalAtSameCluster :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {a : ATy'} →
+  (s : Solution l) → (consumer producer : Fin n) → (required : ℕ) →
+  (outputs : List ATy') → (member : a ∈ outputs) →
+  (outputsMatch :
+    outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer)))) →
+  inputTraversal s consumer required
+    (operationSource producer outputs member outputsMatch) →
+  Solution.clusterOf s producer ≡ Solution.clusterOf s consumer →
+  Solution.outputOrder s producer ≡ required
+inputTraversalAtSameCluster s consumer producer required
+  outputs member outputsMatch traversal sameCluster
+  with Solution.clusterOf s producer Data.Fin.≟
+       Solution.clusterOf s consumer
+... | yes _ = traversal
+... | no different = ⊥-elim (different sameCluster)
+
 operationInputLocationsCompatible :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
   {s : Solution l} {a b : ATy'} →
@@ -1421,6 +1438,9 @@ operationInputLocationsCompatible :
   (firstMember : a ∈ firstOutputs) →
   (firstMatch :
     firstOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l firstProducer)))) →
+  (firstTraversal : inputTraversal s consumer
+    (Solution.outputOrder s consumer)
+    (operationSource firstProducer firstOutputs firstMember firstMatch)) →
   (firstBefore : FinBefore firstProducer consumer) →
   (earlier : ∀ {producer} → FinBefore producer consumer →
     FinInList producer prior) →
@@ -1433,10 +1453,12 @@ operationInputLocationsCompatible :
   (secondMember : b ∈ secondOutputs) →
   (secondMatch :
     secondOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l secondProducer)))) →
+  (secondTraversal : inputTraversal s consumer (gatherLabel l consumer)
+    (operationSource secondProducer secondOutputs secondMember secondMatch)) →
   (secondBefore : FinBefore secondProducer consumer) →
   (secondEdge : OperationEdgeInList (secondProducer , consumer)
     (DataflowGraph.operationFusibleEdges (dataflowGraph l) consumer)) →
-  firstProducer ≢ secondProducer →
+  Solution.outputOrder s consumer ≢ gatherLabel l consumer →
   InputLocationsCompatible
     (operationInputLocation s cl consumer prior
       firstProducer firstOutputs firstMember firstMatch firstBefore earlier
@@ -1444,14 +1466,30 @@ operationInputLocationsCompatible :
     (operationInputLocation s cl consumer prior
       secondProducer secondOutputs secondMember secondMatch secondBefore
       earlier sameCluster secondEdge fusibleOrder)
-operationInputLocationsCompatible {s = s} cl consumer prior
-  firstProducer firstOutputs firstMember firstMatch firstBefore earlier
-  sameCluster firstEdge fusibleOrder
-  secondProducer secondOutputs secondMember secondMatch secondBefore
-  secondEdge different
+operationInputLocationsCompatible {l = l} {s = s}
+  cl consumer prior
+  firstProducer firstOutputs firstMember firstMatch firstTraversal
+  firstBefore earlier sameCluster firstEdge fusibleOrder
+  secondProducer secondOutputs secondMember secondMatch secondTraversal
+  secondBefore secondEdge ordersDistinct
   with Solution.clusterOf s firstProducer Data.Fin.≟ cl
      | Solution.clusterOf s secondProducer Data.Fin.≟ cl
-... | yes _ | yes _ = different
+... | yes firstSame | yes secondSame = λ sameProducer →
+  let firstOrder =
+        inputTraversalAtSameCluster s consumer firstProducer
+          (Solution.outputOrder s consumer)
+          firstOutputs firstMember firstMatch firstTraversal
+          (trans firstSame (sym sameCluster))
+      secondOrder =
+        inputTraversalAtSameCluster s consumer secondProducer
+          (gatherLabel l consumer)
+          secondOutputs secondMember secondMatch secondTraversal
+          (trans secondSame (sym sameCluster))
+  in ordersDistinct
+       (trans (sym firstOrder)
+         (trans
+           (cong (Solution.outputOrder s) sameProducer)
+           secondOrder))
 ... | yes _ | no _ = tt
 ... | no _ | yes _ = tt
 ... | no _ | no _ = tt
@@ -1674,7 +1712,8 @@ gatherInputEvidence :
       (all∷ indicesIndex (all∷ valuesIndex all[])))
 gatherInputEvidence {l = l} {s = s} {a = a}
   cl ix prefix Δ indicesIndex valuesIndex
-  sources edgeListMatch sourcesBefore (_ , (_ , distinct)) fusibleOrder
+  sources edgeListMatch sourcesBefore
+  (indicesTraversal , (valuesTraversal , ordersDistinct)) fusibleOrder
   prior prefixMatch earlier sameCluster
   with sourceAt sources indicesIndex in indicesSourceMatch
    | sourceBeforeAt sources sourcesBefore indicesIndex
@@ -1759,15 +1798,17 @@ gatherInputEvidence {l = l} {s = s} {a = a}
         (operationEdgeThere (operationEdgeHere refl)))
       fusibleOrder)
     (operationInputLocationsCompatible cl ix prior
-      indicesProducer indicesOutputs indicesMember indicesMatch indicesBefore
+      indicesProducer indicesOutputs indicesMember indicesMatch
+      indicesTraversal indicesBefore
       earlier sameCluster
       (subst (OperationEdgeInList (indicesProducer , ix)) edgeListMatch
         (operationEdgeHere refl))
       fusibleOrder
-      valuesProducer valuesOutputs valuesMember valuesMatch valuesBefore
+      valuesProducer valuesOutputs valuesMember valuesMatch
+      valuesTraversal valuesBefore
       (subst (OperationEdgeInList (valuesProducer , ix)) edgeListMatch
         (operationEdgeThere (operationEdgeHere refl)))
-      distinct)
+      ordersDistinct)
 
 deriveOperationInputEvidence :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
