@@ -2,12 +2,15 @@
 
 module Fusion.Dataflow where
 
+import Relation.Binary.HeterogeneousEquality as H
+
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Fin using (Fin; join; splitAt; zero; suc; _↑ˡ_; _↑ʳ_)
 open import Data.Fin.Properties using (join-splitAt)
 open import Data.List using (allFin)
 open import Data.Nat using (ℕ)
 open import Data.Product using (_×_; proj₁; proj₂)
+open import Data.Star.Decoration using (_◅◅◅_)
 open import Data.Star.Environment using (lookup)
 open import Data.Star.List using (List; _∷_)
 open import Data.Star.Pointer using (done; step)
@@ -15,8 +18,8 @@ open import Data.Sum using (_⊎_; inj₁; inj₂)
 open import Data.Sum.Properties using (inj₁-injective; inj₂-injective)
 open import Data.Unit using (tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
+open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl; subst; sym; trans)
-import Relation.Binary.HeterogeneousEquality as H
 
 open import Fusion.Utils
 open import Fusion.Language
@@ -26,7 +29,7 @@ open import Fusion.Interpreters
 lookupBoundOperation :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
   (bound : L Γ τ i) →
-  (scope : L (τ ◃◃ Γ) σ j) →
+  (scope : L (τ ◅◅ Γ) σ j) →
   (ix : Fin i) →
   lookupOpWithInputs (alet bound scope) (ix ↑ˡ j) ≡
   lookupOpWithInputs bound ix
@@ -36,7 +39,7 @@ lookupBoundOperation {i = i} {j = j} bound scope ix
 lookupScopeOperation :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
   (bound : L Γ τ i) →
-  (scope : L (τ ◃◃ Γ) σ j) →
+  (scope : L (τ ◅◅ Γ) σ j) →
   (ix : Fin j) →
   lookupOpWithInputs (alet bound scope) (i ↑ʳ ix) ≡
   lookupOpWithInputs scope ix
@@ -545,11 +548,11 @@ transRightIdentity refl = refl
 
 evaluateAletEntry :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   {env : Environment Γ} →
   (boundEvaluation : ProgramEvaluation bound env) →
   (scopeEvaluation :
-    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)) →
+    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)) →
   (ix : Fin (i Data.Nat.+ j)) →
   Σ ctxt λ Δ → Σ ATy λ ty → Op Δ ty × AllIn Δ (AIn ty)
 evaluateAletEntry {i = i}
@@ -562,11 +565,11 @@ evaluateAletEntry {i = i}
 
 evaluateAletEvaluation :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   {env : Environment Γ} →
   (boundEvaluation : ProgramEvaluation bound env) →
   (scopeEvaluation :
-    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)) →
+    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)) →
   (ix : Fin (i Data.Nat.+ j)) →
   OperationEvaluation
     (evaluateAletEntry bound scope
@@ -581,11 +584,11 @@ evaluateAletEvaluation {i = i}
 
 evaluateAletMatches :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   {env : Environment Γ} →
   (boundEvaluation : ProgramEvaluation bound env) →
   (scopeEvaluation :
-    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)) →
+    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)) →
   (ix : Fin (i Data.Nat.+ j)) →
   lookupOpWithInputs (alet bound scope) ix ≡
   evaluateAletEntry bound scope boundEvaluation scopeEvaluation ix
@@ -623,7 +626,7 @@ evaluateProgram (op {τ = ty} operation inputs) env =
 evaluateProgram (alet bound scope) env =
   let boundEvaluation = evaluateProgram bound env
       scopeEvaluation =
-        evaluateProgram scope (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)
+        evaluateProgram scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)
   in record
     { entryAt =
         evaluateAletEntry bound scope
@@ -638,7 +641,7 @@ evaluateProgram (alet bound scope) env =
 
 evaluateAletBoundEntry :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (env : Environment Γ) → (ix : Fin i) →
   ProgramEvaluation.entryAt
     (evaluateProgram (alet bound scope) env) (ix ↑ˡ j) ≡
@@ -648,20 +651,20 @@ evaluateAletBoundEntry {i = i} {j = j} bound scope env ix
 
 evaluateAletScopeEntry :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (env : Environment Γ) → (ix : Fin j) →
   ProgramEvaluation.entryAt
     (evaluateProgram (alet bound scope) env) (i ↑ʳ ix) ≡
   ProgramEvaluation.entryAt
     (evaluateProgram scope
-      (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env))
+      (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
     ix
 evaluateAletScopeEntry {i = i} {j = j} bound scope env ix
   rewrite splitAtScopeEmbedding i j ix = refl
 
 evaluateAletBoundEvaluation :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (env : Environment Γ) → (ix : Fin i) →
   ProgramEvaluation.evaluationAt
     (evaluateProgram (alet bound scope) env) (ix ↑ˡ j) ≡
@@ -673,7 +676,7 @@ evaluateAletBoundEvaluation {i = i} {j = j} bound scope env ix
 
 evaluateAletScopeEvaluation :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (env : Environment Γ) → (ix : Fin j) →
   ProgramEvaluation.evaluationAt
     (evaluateProgram (alet bound scope) env) (i ↑ʳ ix) ≡
@@ -681,14 +684,14 @@ evaluateAletScopeEvaluation :
     (sym (evaluateAletScopeEntry bound scope env ix))
     (ProgramEvaluation.evaluationAt
       (evaluateProgram scope
-        (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env))
+        (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
       ix)
 evaluateAletScopeEvaluation {i = i} {j = j} bound scope env ix
   rewrite splitAtScopeEmbedding i j ix = refl
 
 lookupAletBoundSplit :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (ix : Fin (i Data.Nat.+ j)) → (boundIx : Fin i) →
   splitAt i ix ≡ inj₁ boundIx →
   lookupOpWithInputs (alet bound scope) ix ≡
@@ -698,11 +701,11 @@ lookupAletBoundSplit bound scope ix boundIx splitMatch
 
 entryAletBoundSplit :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   {env : Environment Γ} →
   (boundEvaluation : ProgramEvaluation bound env) →
   (scopeEvaluation :
-    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)) →
+    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)) →
   (ix : Fin (i Data.Nat.+ j)) → (boundIx : Fin i) →
   splitAt i ix ≡ inj₁ boundIx →
   evaluateAletEntry bound scope boundEvaluation scopeEvaluation ix ≡
@@ -713,11 +716,11 @@ entryAletBoundSplit bound scope boundEvaluation scopeEvaluation
 
 evaluationAletBoundSplit :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   {env : Environment Γ} →
   (boundEvaluation : ProgramEvaluation bound env) →
   (scopeEvaluation :
-    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)) →
+    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)) →
   (ix : Fin (i Data.Nat.+ j)) → (boundIx : Fin i) →
   (splitMatch : splitAt i ix ≡ inj₁ boundIx) →
   evaluateAletEvaluation bound scope boundEvaluation scopeEvaluation ix
@@ -729,7 +732,7 @@ evaluationAletBoundSplit bound scope boundEvaluation scopeEvaluation
 
 lookupAletScopeSplit :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (ix : Fin (i Data.Nat.+ j)) → (scopeIx : Fin j) →
   splitAt i ix ≡ inj₂ scopeIx →
   lookupOpWithInputs (alet bound scope) ix ≡
@@ -739,11 +742,11 @@ lookupAletScopeSplit bound scope ix scopeIx splitMatch
 
 entryAletScopeSplit :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   {env : Environment Γ} →
   (boundEvaluation : ProgramEvaluation bound env) →
   (scopeEvaluation :
-    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)) →
+    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)) →
   (ix : Fin (i Data.Nat.+ j)) → (scopeIx : Fin j) →
   splitAt i ix ≡ inj₂ scopeIx →
   evaluateAletEntry bound scope boundEvaluation scopeEvaluation ix ≡
@@ -754,11 +757,11 @@ entryAletScopeSplit bound scope boundEvaluation scopeEvaluation
 
 evaluationAletScopeSplit :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   {env : Environment Γ} →
   (boundEvaluation : ProgramEvaluation bound env) →
   (scopeEvaluation :
-    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)) →
+    ProgramEvaluation scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)) →
   (ix : Fin (i Data.Nat.+ j)) → (scopeIx : Fin j) →
   (splitMatch : splitAt i ix ≡ inj₂ scopeIx) →
   evaluateAletEvaluation bound scope boundEvaluation scopeEvaluation ix
@@ -792,7 +795,7 @@ rawOperationLookupH refl H.refl H.refl = H.refl
 
 operationLookupAletBoundSplit :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ}
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (env : Environment Γ) →
   (ix : Fin (i Data.Nat.+ j)) → (boundIx : Fin i) →
   (splitMatch : splitAt i ix ≡ inj₁ boundIx) →
@@ -813,13 +816,13 @@ operationLookupAletBoundSplit
         entryAletBoundSplit bound scope
           childEvaluation
           (evaluateProgram scope
-            (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env))
+            (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
           ix boundIx splitMatch
       evaluationMatch =
         evaluationAletBoundSplit bound scope
           childEvaluation
           (evaluateProgram scope
-            (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env))
+            (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
           ix boundIx splitMatch
       operationMatch =
         lookupAletBoundSplit bound scope ix boundIx splitMatch
@@ -853,7 +856,7 @@ operationLookupAletBoundSplit
 
 operationLookupAletScopeSplit :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ}
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (env : Environment Γ) →
   (ix : Fin (i Data.Nat.+ j)) → (scopeIx : Fin j) →
   (splitMatch : splitAt i ix ≡ inj₂ scopeIx) →
@@ -863,7 +866,7 @@ operationLookupAletScopeSplit :
     (evaluateProgram (alet bound scope) env) ix member ≡
   lookupOperationEvaluation
     (evaluateProgram scope
-      (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env))
+      (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
     scopeIx
     (subst
       (λ entry → a ∈ proj₁ entry)
@@ -874,7 +877,7 @@ operationLookupAletScopeSplit
   let fullEvaluation = evaluateProgram (alet bound scope) env
       childEvaluation =
         evaluateProgram scope
-          (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)
+          (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)
       entryMatch =
         entryAletScopeSplit bound scope
           (evaluateProgram bound env) childEvaluation
@@ -916,7 +919,7 @@ operationLookupAletScopeSplit
 boundAlignedOperationEvaluation :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
   {Δ : ctxt} {σ ρ : List ATy'} {i j : ℕ}
-  (bound : L Δ σ i) → (scope : L (σ ◃◃ Δ) ρ j) →
+  (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
   (embed : Fin (i Data.Nat.+ j) → Fin n) →
   (aligned :
     (ix : Fin (i Data.Nat.+ j)) →
@@ -966,7 +969,7 @@ boundAlignedOperationEvaluation {whole = whole}
 scopeAlignedOperationEvaluation :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
   {Δ : ctxt} {σ ρ : List ATy'} {i j : ℕ}
-  (bound : L Δ σ i) → (scope : L (σ ◃◃ Δ) ρ j) →
+  (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
   (embed : Fin (i Data.Nat.+ j) → Fin n) →
   (aligned :
     (ix : Fin (i Data.Nat.+ j)) →
@@ -983,9 +986,9 @@ scopeAlignedOperationEvaluation :
     (λ operation →
       trans (aligned (i ↑ʳ operation))
         (lookupScopeOperation bound scope operation))
-    (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)
+    (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)
     (evaluateProgram scope
-      (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env))
+      (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
     ix
 scopeAlignedOperationEvaluation
   {whole = whole} {i = i} bound scope embed aligned env ix =
@@ -994,7 +997,7 @@ scopeAlignedOperationEvaluation
           {whole = whole} {program = alet bound scope} {embed = embed}
           aligned env (evaluateProgram (alet bound scope) env) (i ↑ʳ ix)
       scopeEnvironment =
-        toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env
+        toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env
       scopeEvaluation =
         alignedOperationEvaluation
           {whole = whole} {program = scope}
@@ -1022,7 +1025,7 @@ scopeAlignedOperationEvaluation
 
 boundOperationLookup :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (env : Environment Γ) → (ix : Fin i) → {a : ATy'} →
   (member :
     a ∈ proj₁
@@ -1075,7 +1078,7 @@ boundOperationLookup bound scope env ix member =
 
 scopeOperationLookup :
   {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◃◃ Γ) τ j) →
+  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
   (env : Environment Γ) → (ix : Fin j) → {a : ATy'} →
   (member :
     a ∈ proj₁
@@ -1084,7 +1087,7 @@ scopeOperationLookup :
     (evaluateProgram (alet bound scope) env) (i ↑ʳ ix) member ≡
   lookupOperationEvaluation
     (evaluateProgram scope
-      (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env))
+      (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
     ix
     (subst
       (λ entry → a ∈ proj₁ entry)
@@ -1092,7 +1095,7 @@ scopeOperationLookup :
       member)
 scopeOperationLookup {i = i} bound scope env ix member =
   let fullEvaluation = evaluateProgram (alet bound scope) env
-      childEnvironment = toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env
+      childEnvironment = toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env
       childEvaluation = evaluateProgram scope childEnvironment
       fullMatch =
         ProgramEvaluation.matchesAt fullEvaluation (i ↑ʳ ix)
@@ -1164,7 +1167,7 @@ private
   appendSources :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
     {Δ Ξ : ctxt} →
-    Sources l Δ → Sources l Ξ → Sources l (Δ ◃◃ Ξ)
+    Sources l Δ → Sources l Ξ → Sources l (Δ ◅◅ Ξ)
   appendSources sources[] ys = ys
   appendSources (sources∷ src xs) ys =
     sources∷ src (appendSources xs ys)
@@ -1213,7 +1216,7 @@ private
     {a : ATy'} →
     (bound : Sources l Β) →
     SourcesOrigin initial (λ ix → embed (ix ↑ˡ j)) bound →
-    (ix : a ∈ (Β ◃◃ Δ)) →
+    (ix : a ∈ (Β ◅◅ Δ)) →
     SourceOrigin initial embed
       (sourceAt (appendSources bound initial) ix)
   appendSourceOrigin sources[] origins[] ix =
@@ -1269,7 +1272,7 @@ private
     {boundInputs : ctxt} {boundOutputs scopeOutputs : List ATy'} →
     (whole : L Ω ρ n) →
     (bound : L boundInputs boundOutputs i) →
-    (scope : L (boundOutputs ◃◃ boundInputs) scopeOutputs j) →
+    (scope : L (boundOutputs ◅◅ boundInputs) scopeOutputs j) →
     (initial : Sources whole boundInputs) →
     (embed : Fin (i Data.Nat.+ j) → Fin n) →
     (boundSources : Sources whole boundOutputs) →
@@ -1436,7 +1439,7 @@ private
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
     {Δ remaining : ctxt} {initial : Sources whole Δ}
     {σ ρ : List ATy'} {i j : ℕ}
-    (bound : L Δ σ i) → (scope : L (σ ◃◃ Δ) ρ j) →
+    (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
     (embed : Fin (i Data.Nat.+ j) → Fin n) →
     (aligned :
       (ix : Fin (i Data.Nat.+ j)) →
@@ -1477,7 +1480,7 @@ private
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
     {Δ Ξ : ctxt} {initial : Sources whole Δ}
     {σ ρ : List ATy'} {i j : ℕ}
-    (bound : L Δ σ i) → (scope : L (σ ◃◃ Δ) ρ j) →
+    (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
     (embed : Fin (i Data.Nat.+ j) → Fin n) →
     (aligned :
       (ix : Fin (i Data.Nat.+ j)) →
@@ -1588,7 +1591,7 @@ private
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
     {Δ remaining : ctxt} {initial : Sources whole Δ}
     {σ ρ : List ATy'} {i j : ℕ}
-    (bound : L Δ σ i) → (scope : L (σ ◃◃ Δ) ρ j) →
+    (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
     (embed : Fin (i Data.Nat.+ j) → Fin n) →
     (aligned :
       (ix : Fin (i Data.Nat.+ j)) →
@@ -1605,8 +1608,8 @@ private
           (lookupBoundOperation bound scope ix))
       env (evaluateProgram bound env) boundOrigins ≡
     boundValues →
-    {a : ATy'} → (member : a ∈ (remaining ◃◃ Δ)) →
-    lookup ATy' (toEnv boundValues ◃◃◃ env) member ≡
+    {a : ATy'} → (member : a ∈ (remaining ◅◅ Δ)) →
+    lookup ATy' (toEnv boundValues ◅◅◅ env) member ≡
     originValue aligned env (evaluateProgram (alet bound scope) env)
       (appendSourceOrigin boundSources boundOrigins member)
   appendSourceOriginValue
@@ -1631,7 +1634,7 @@ private
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
     {Δ : ctxt} {initial : Sources whole Δ}
     {σ ρ : List ATy'} {i j : ℕ}
-    (bound : L Δ σ i) → (scope : L (σ ◃◃ Δ) ρ j) →
+    (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
     (embed : Fin (i Data.Nat.+ j) → Fin n) →
     (aligned :
       (ix : Fin (i Data.Nat.+ j)) →
@@ -1664,8 +1667,8 @@ private
       (λ ix →
         trans (aligned (i ↑ʳ ix))
           (lookupScopeOperation bound scope ix))
-      (toEnv boundValues ◃◃◃ env)
-      (evaluateProgram scope (toEnv boundValues ◃◃◃ env))
+      (toEnv boundValues ◅◅◅ env)
+      (evaluateProgram scope (toEnv boundValues ◅◅◅ env))
       origin
   mapScopeOriginValue
     bound scope embed aligned env boundSources boundOrigins
@@ -1697,7 +1700,7 @@ private
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
     {Δ Ξ : ctxt} {initial : Sources whole Δ}
     {σ ρ : List ATy'} {i j : ℕ}
-    (bound : L Δ σ i) → (scope : L (σ ◃◃ Δ) ρ j) →
+    (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
     (embed : Fin (i Data.Nat.+ j) → Fin n) →
     (aligned :
       (ix : Fin (i Data.Nat.+ j)) →
@@ -1731,8 +1734,8 @@ private
       (λ ix →
         trans (aligned (i ↑ʳ ix))
           (lookupScopeOperation bound scope ix))
-      (toEnv boundValues ◃◃◃ env)
-      (evaluateProgram scope (toEnv boundValues ◃◃◃ env))
+      (toEnv boundValues ◅◅◅ env)
+      (evaluateProgram scope (toEnv boundValues ◅◅◅ env))
       scopeOrigins
   mapScopeOriginsValues
     bound scope embed aligned env boundSources boundOrigins
@@ -1745,7 +1748,7 @@ private
           λ ix →
             trans (aligned (i ↑ʳ ix))
               (lookupScopeOperation bound scope ix)
-        scopeEnvironment = toEnv boundValues ◃◃◃ env
+        scopeEnvironment = toEnv boundValues ◅◅◅ env
         fullHead =
           originValue
             {whole = whole} {program = alet bound scope} {embed = embed}
@@ -1952,7 +1955,7 @@ private
     {Γ : ctxt} {τ : List ATy'} {n : ℕ}
     (whole : L Γ τ n)
     {Δ : ctxt} {σ ρ : List ATy'} {i j : ℕ}
-    (bound : L Δ σ i) → (scope : L (σ ◃◃ Δ) ρ j) →
+    (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
     (embed : Fin (i Data.Nat.+ j) → Fin n) →
     (aligned :
       (ix : Fin (i Data.Nat.+ j)) →
@@ -2005,15 +2008,15 @@ private
       (member : a ∈ proj₁ (lookupOpWithInputs scope ix)) →
       lookupOperationEvaluation
         (evaluateProgram scope
-          (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env))
+          (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
         ix member ≡
       originValue
         (λ operation →
           trans (aligned (i ↑ʳ operation))
             (lookupScopeOperation bound scope operation))
-        (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env)
+        (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)
         (evaluateProgram scope
-          (toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env))
+          (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
         (sourceOriginAt (scopeContextOrigins ix) member)) →
     (ix : Fin (i Data.Nat.+ j)) → {a : ATy'} →
     (member :
@@ -2218,7 +2221,7 @@ private
               (lookupScopeOperation bound scope ix)
         boundEvaluation = evaluateProgram bound env
         scopeEnvironment =
-          toEnv (⟦ bound ⟧ₗ env) ◃◃◃ env
+          toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env
         boundSemantics =
           subst
             (λ trace →

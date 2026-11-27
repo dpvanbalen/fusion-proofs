@@ -2,25 +2,25 @@
 
 module Fusion.Sound where
 
+import Data.Fin
+import Data.List
+
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Empty using (⊥-elim)
-import Data.Fin
 open import Data.Fin using (Fin; join; splitAt; zero; _↑ˡ_; _↑ʳ_)
 open import Data.Fin.Properties using (≟-≡-refl)
-import Data.List
 open import Data.List using (allFin)
 open import Data.Nat using (ℕ)
 open import Data.Product using (_×_; proj₁; proj₂)
+open import Data.Star.Decoration using (_◅◅◅_)
 open import Data.Star.Decoration using (↦)
 open import Data.Star.Environment using (lookup)
 open import Data.Star.List using (List; [])
 open import Data.Star.Pointer using (done; step)
 open import Data.Unit using (tt)
 open import Function.Base using (_∘_)
-open import Relation.Binary.Construct.Closure.ReflexiveTransitive
-  using (concat; map; ε; _◅_)
-open import Relation.Binary.PropositionalEquality
-  using (_≡_; _≢_; cong; refl; subst; sym; trans)
+open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (concat; map; ε; _◅_; _◅◅_)
+open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; cong; refl; subst; sym; trans)
 open import Relation.Nullary.Decidable using (Dec; yes; no)
 
 open import Fusion.Utils
@@ -71,14 +71,14 @@ operationEnvironmentSound l env ix member =
 
 appendValues :
   {xs ys : List ATy'} →
-  fromATy'L xs → fromATy'L ys → fromATy'L (xs ◃◃ ys)
+  fromATy'L xs → fromATy'L ys → fromATy'L (xs ◅◅ ys)
 appendValues {xs = ε} tt ys = ys
 appendValues {xs = _ ◅ _} (x , xs) ys =
   x , appendValues xs ys
 
 record ValueSplit
        (left right : List ATy')
-       (values : fromATy'L (left ◃◃ right)) : Set where
+       (values : fromATy'L (left ◅◅ right)) : Set where
   constructor valueSplit
   field
     leftValues : fromATy'L left
@@ -87,7 +87,7 @@ record ValueSplit
 
 splitValues :
   {left right : List ATy'} →
-  (values : fromATy'L (left ◃◃ right)) →
+  (values : fromATy'L (left ◅◅ right)) →
   ValueSplit left right values
 splitValues {left = ε} {right = right} values =
   valueSplit tt values refl
@@ -262,7 +262,7 @@ lookupAppendLeft :
   {left right : ctxt} {a : ATy'} →
   (leftValues : fromATy'L left) → (rightEnv : Environment right) →
   (member : a ∈ left) →
-  lookup ATy' (toEnv leftValues ◃◃◃ rightEnv)
+  lookup ATy' (toEnv leftValues ◅◅◅ rightEnv)
     (appendLeftMember member) ≡
   valueAt leftValues member
 lookupAppendLeft (value , values) env (done refl ◅ ε) = refl
@@ -273,7 +273,7 @@ lookupAppendRight :
   {left right : ctxt} {a : ATy'} →
   (leftValues : fromATy'L left) → (rightEnv : Environment right) →
   (member : a ∈ right) →
-  lookup ATy' (toEnv leftValues ◃◃◃ rightEnv)
+  lookup ATy' (toEnv leftValues ◅◅◅ rightEnv)
     (appendRightMember member) ≡
   lookup ATy' rightEnv member
 lookupAppendRight {left = ε} leftValues env member = refl
@@ -287,14 +287,14 @@ mergePlanRoute :
   ⟦ mergePlanToFusion plan ⟧ri
     (idxAll env (mergePlanEnvironmentInputs plan))
     outputValues ≡
-  idxAll (toEnv outputValues ◃◃◃ env) (mergePlanInputs plan)
+  idxAll (toEnv outputValues ◅◅◅ env) (mergePlanInputs plan)
 mergePlanRoute plan[] env tt = refl
 mergePlanRoute (passOutput plan) env (value , outputValues) =
   trans
     (mergePlanRoute plan env outputValues)
     (sym
       (idxAllWeakenUnderHead value
-        (toEnv outputValues ◃◃◃ env)
+        (toEnv outputValues ◅◅◅ env)
         (mergePlanInputs plan)))
 mergePlanRoute (useOutput plan) env (value , outputValues) =
   trans
@@ -305,17 +305,17 @@ mergePlanRoute (useOutput plan) env (value , outputValues) =
         (sym
           (trans
             (cong
-              (lookup ATy' (toEnv (value , outputValues) ◃◃◃ env))
+              (lookup ATy' (toEnv (value , outputValues) ◅◅◅ env))
               (weakenIdxAppendLeft (done refl ◅ ε)))
             (lookupAppendLeft (value , outputValues) env
               (done refl ◅ ε)))))
       (cong
-        (lookup ATy' (toEnv (value , outputValues) ◃◃◃ env)
+        (lookup ATy' (toEnv (value , outputValues) ◅◅◅ env)
           (weakenIdx (done refl ◅ ε)
             (proj₁ (wappend' {τ = _ ◅ _}))) ,_)
         (sym
           (idxAllWeakenUnderHead value
-            (toEnv outputValues ◃◃◃ env)
+            (toEnv outputValues ◅◅◅ env)
             (mergePlanInputs plan)))))
 mergePlanRoute (useEnvironment member plan) env outputValues =
   trans
@@ -325,7 +325,7 @@ mergePlanRoute (useEnvironment member plan) env outputValues =
       (sym
         (trans
           (cong
-            (lookup ATy' (toEnv outputValues ◃◃◃ env))
+            (lookup ATy' (toEnv outputValues ◅◅◅ env))
             (weakenIdxAppendRight member))
           (lookupAppendRight outputValues env member))))
 
@@ -1132,7 +1132,7 @@ clusterPrefixAddValuesExact :
     (operationOutputValue l env ix) ≡
   clusterPrefixValues l env s cl
     (prior Data.List.++ Data.List.[ ix ])
-    (clusterOutputFold l (Solution.clusterOf s) cl prior ε ◃◃
+    (clusterOutputFold l (Solution.clusterOf s) cl prior ε ◅◅
       AOut (proj₁ (proj₂ (lookupOp l ix))))
     (trans
       (clusterOutputFoldAppend l (Solution.clusterOf s) cl
@@ -1158,7 +1158,7 @@ clusterPrefixAddValues :
     (operationOutputValue l env ix) ≡
   clusterPrefixValues l env s cl
     (prior Data.List.++ Data.List.[ ix ])
-    (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l ix))))
+    (prefix ◅◅ AOut (proj₁ (proj₂ (lookupOp l ix))))
     (trans
       (clusterOutputFoldAppend l (Solution.clusterOf s) cl
         prior Data.List.[ ix ] ε)
@@ -1373,19 +1373,19 @@ sourceInBuildContextValue :
   (l : L Γ τ n) → (env : Environment Γ) →
   (s : Solution l) → (source : ValueSource l a) →
   lookup ATy'
-    (toEnv (allClusterValues l env (Solution.clusterOf s)) ◃◃◃ env)
+    (toEnv (allClusterValues l env (Solution.clusterOf s)) ◅◅◅ env)
     (sourceInBuildContext l s source) ≡
   sourceValue env (evaluateProgram l env) source
 sourceInBuildContextValue l env s (externalSource member) =
   trans
     (cong
       (lookup ATy'
-        (toEnv (allClusterValues l env (Solution.clusterOf s)) ◃◃◃ env))
+        (toEnv (allClusterValues l env (Solution.clusterOf s)) ◅◅◅ env))
       (sourceInBuildContextExternal l s member))
     (trans
       (cong
         (lookup ATy'
-          (toEnv (allClusterValues l env (Solution.clusterOf s)) ◃◃◃ env))
+          (toEnv (allClusterValues l env (Solution.clusterOf s)) ◅◅◅ env))
         (weakenIdxWnos member))
       (lookupAppendRight
         (allClusterValues l env (Solution.clusterOf s)) env member))
@@ -1411,7 +1411,7 @@ sourcesInBuildContextValue :
   (l : L Γ τ n) → (env : Environment Γ) →
   (s : Solution l) → {Δ : ctxt} → (sources : Sources l Δ) →
   idxAll
-    (toEnv (allClusterValues l env (Solution.clusterOf s)) ◃◃◃ env)
+    (toEnv (allClusterValues l env (Solution.clusterOf s)) ◅◅◅ env)
     (sourcesInBuildContext l s sources) ≡
   sourceValues env (evaluateProgram l env) sources
 sourcesInBuildContextValue l env s sources[] = refl
@@ -1430,7 +1430,7 @@ clusterEnvironmentValue :
   Environment (clusterEnvironment l s cl)
 clusterEnvironmentValue l env s cl =
   toEnv
-    (outputsBeforeClusterValues l env (Solution.clusterOf s) cl) ◃◃◃
+    (outputsBeforeClusterValues l env (Solution.clusterOf s) cl) ◅◅◅
   env
 
 singleInputIdentity :
@@ -1480,7 +1480,7 @@ operationInputEvidenceSelectedSound :
       prior prefixMatch earlier sameCluster entry
       (entryStrong entry)) →
   (combinedValues :
-    Environment (prefix ◃◃ clusterEnvironment l s cl)) →
+    Environment (prefix ◅◅ clusterEnvironment l s cl)) →
   (canonicalValues :
     Environment (proj₁ entry)) →
   idxAll combinedValues
@@ -1567,7 +1567,7 @@ mapInputEvidenceValueSound :
   PrefixSemantics l env s cl ix prior prefix prefixValues
     prefixMatch earlier →
   idxAll
-    (toEnv prefixValues ◃◃◃ clusterEnvironmentValue l env s cl)
+    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
     (OperationInputEvidence.inputEnvironment
       (mapInputEvidence cl ix prefix Δ function inputIndex
         sources entryMatch operationSourcesMatch
@@ -1622,7 +1622,7 @@ mapInputEvidenceValueSound {Γ = Γ} {l = l} {s = s}
   trans
     (cong
       (idxAll
-        (toEnv prefixValues ◃◃◃
+        (toEnv prefixValues ◅◅◅
           clusterEnvironmentValue l env s cl))
       inputAgreement)
     (cong (_, tt)
@@ -1718,7 +1718,7 @@ mapExternalEvidenceValueSound :
     lookup ATy' canonicalEnv inputIndex ≡
     sourceValue env (evaluateProgram l env) (externalSource external)) →
   idxAll
-    (toEnv prefixValues ◃◃◃ clusterEnvironmentValue l env s cl)
+    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
     (OperationInputEvidence.inputEnvironment
       (mapInputEvidenceExternal
         cl ix prefix Δ function inputIndex external
@@ -1791,7 +1791,7 @@ mapOperationEvidenceValueSound :
   PrefixSemantics l env s cl ix prior prefix prefixValues
     prefixMatch earlier →
   idxAll
-    (toEnv prefixValues ◃◃◃ clusterEnvironmentValue l env s cl)
+    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
     (OperationInputEvidence.inputEnvironment
       (mapInputEvidenceOperationChoice
         cl ix prefix Δ function inputIndex
@@ -1916,7 +1916,7 @@ mapInputEvidenceValueSound :
   PrefixSemantics l env s cl ix prior prefix prefixValues
     prefixMatch earlier →
   idxAll
-    (toEnv prefixValues ◃◃◃ clusterEnvironmentValue l env s cl)
+    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
     (OperationInputEvidence.inputEnvironment
       (mapInputEvidence cl ix prefix Δ function inputIndex
         sources entryMatch operationSourcesMatch
@@ -1970,7 +1970,7 @@ derivedOperationInputEvidenceAtValueSound :
   PrefixSemantics l env s cl ix prior prefix prefixValues
     prefixMatch earlier →
   idxAll
-    (toEnv prefixValues ◃◃◃ clusterEnvironmentValue l env s cl)
+    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
     (OperationInputEvidence.inputEnvironment
       (deriveOperationInputEvidenceAt l s valid cl ix prefix
         prior prefixMatch earlier sameCluster entry lookupMatch)) ≡
@@ -2049,7 +2049,7 @@ derivedOperationInputEvidenceValueSound :
   PrefixSemantics l env s cl ix prior prefix prefixValues
     prefixMatch earlier →
   idxAll
-    (toEnv prefixValues ◃◃◃ clusterEnvironmentValue l env s cl)
+    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
     (OperationInputEvidence.inputEnvironment
       (deriveOperationInputEvidence l s valid cl ix prefix
         prior prefixMatch earlier sameCluster)) ≡
@@ -2080,12 +2080,12 @@ inputSourceLocationValueSound :
   PrefixSemantics l env s cl consumer prior prefix prefixValues
     prefixMatch earlier →
   {a : ATy'} →
-  {member : a ∈ (prefix ◃◃ clusterEnvironment l s cl)} →
+  {member : a ∈ (prefix ◅◅ clusterEnvironment l s cl)} →
   {source : ValueSource l a} →
   InputSourceLocation l s cl consumer prior prefix prefixMatch earlier
     member source →
   lookup ATy'
-    (toEnv prefixValues ◃◃◃
+    (toEnv prefixValues ◅◅◅
       clusterEnvironmentValue l env s cl)
     member ≡
   sourceValue env (evaluateProgram l env) source
@@ -2174,12 +2174,12 @@ inputSourceLocationsValueSound :
     prefixMatch earlier →
   {inputs : ctxt} →
   (selection :
-    AllIn (prefix ◃◃ clusterEnvironment l s cl) inputs) →
+    AllIn (prefix ◅◅ clusterEnvironment l s cl) inputs) →
   (sources : Sources l inputs) →
   InputSourceLocations l s cl consumer prior prefix prefixMatch earlier
     selection sources →
   idxAll
-    (toEnv prefixValues ◃◃◃
+    (toEnv prefixValues ◅◅◅
       clusterEnvironmentValue l env s cl)
     selection ≡
   sourceValues env (evaluateProgram l env) sources
@@ -2290,7 +2290,7 @@ operationInputEvidenceInputsSound :
   PrefixSemantics l env s cl ix prior prefix prefixValues
     prefixMatch earlier →
   idxAll
-    (toEnv prefixValues ◃◃◃ clusterEnvironmentValue l env s cl)
+    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
     (unpermuteAllIn
       (SplitAllIn.reorder
         (OperationInputEvidence.inputSplit evidence))
@@ -2328,7 +2328,7 @@ operationInputEvidenceInputsSound {l = l} {s = s}
     (cong
       (λ selected →
         idxAll
-          (toEnv prefixValues ◃◃◃
+          (toEnv prefixValues ◅◅◅
             clusterEnvironmentValue l env s cl)
           selected)
       (sym
@@ -2375,7 +2375,7 @@ operationInputEvidenceLookupInputsSound :
   PrefixSemantics l env s cl ix prior prefix prefixValues
     prefixMatch earlier →
   idxAll
-    (toEnv prefixValues ◃◃◃ clusterEnvironmentValue l env s cl)
+    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
     (unpermuteAllIn
       (SplitAllIn.reorder
         (OperationInputEvidence.inputSplit evidence))
@@ -2419,7 +2419,7 @@ deriveOperationInputEvidenceValueSound :
   PrefixSemantics l env s cl ix prior prefix prefixValues
     prefixMatch earlier →
   idxAll
-    (toEnv prefixValues ◃◃◃ clusterEnvironmentValue l env s cl)
+    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
     (OperationInputEvidence.inputEnvironment
       (deriveOperationInputEvidence l s valid cl ix prefix
         prior prefixMatch earlier sameCluster)) ≡
@@ -2690,7 +2690,7 @@ operationEvidenceAppliedSound :
     (⟦ weakenedOpAtCluster l s plan cl ix sameCluster ⟧ₒ
         (clusterEnvironmentValue l env s cl))
     (idxAll
-        (toEnv prefixValues ◃◃◃
+        (toEnv prefixValues ◅◅◅
           clusterEnvironmentValue l env s cl)
         (unpermuteAllIn
           (SplitAllIn.reorder
@@ -2705,7 +2705,7 @@ operationEvidenceAppliedSound {l = l} {s = s}
   let
     inputValues =
         idxAll
-          (toEnv prefixValues ◃◃◃
+          (toEnv prefixValues ◅◅◅
             clusterEnvironmentValue l env s cl)
           (unpermuteAllIn
             (SplitAllIn.reorder
@@ -2799,7 +2799,7 @@ consClusterEvidenceAppliedSound {l = l} {s = s}
     leftOutput =
         afun (⟦ leftCluster ⟧ₓ gammaValues) leftInputsValues
     rightInputs =
-        idxAll (toEnv prefixValues ◃◃◃ gammaValues)
+        idxAll (toEnv prefixValues ◅◅◅ gammaValues)
           (unpermuteAllIn permutation (mergePlanInputs routing))
     rightInputMatch =
         trans
@@ -2817,7 +2817,7 @@ consClusterEvidenceAppliedSound {l = l} {s = s}
               (mergePlanRoute routing gammaValues prefixValues))
             (sym
               (idxAllUnpermute
-                (toEnv prefixValues ◃◃◃ gammaValues)
+                (toEnv prefixValues ◅◅◅ gammaValues)
                 permutation
                 (mergePlanInputs routing))))
     rightSound =
@@ -2973,7 +2973,7 @@ buildClusterScanSound
       buildClusterScanSound l env s plan cl
         remaining
         (currentPrior Data.List.++ Data.List.[ ix ])
-        (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l ix))))
+        (prefix ◅◅ AOut (proj₁ (proj₂ (lookupOp l ix))))
         final
         rest nextPrefixMatch finalMatch newBuilt newBuiltSound
   in
@@ -3040,7 +3040,7 @@ buildClusterScanSound
       buildClusterScanSound l env s plan cl
         remaining
         (currentPrior Data.List.++ Data.List.[ ix ])
-        (prefix ◃◃ AOut (proj₁ (proj₂ (lookupOp l ix))))
+        (prefix ◅◅ AOut (proj₁ (proj₂ (lookupOp l ix))))
         final
         rest nextPrefixMatch finalMatch newBuilt newBuiltSound
   in
@@ -3074,19 +3074,19 @@ buildResultSelectionSound :
   (l : L Γ τ n) → (env : Environment Γ) →
   (s : Solution l) → (plan : BuildSolution l s) →
   idxAll
-    (toEnv (allClusterValues l env (Solution.clusterOf s)) ◃◃◃ env)
+    (toEnv (allClusterValues l env (Solution.clusterOf s)) ◅◅◅ env)
     (BuildSolution.resultSelection plan) ≡
   ⟦ l ⟧ₗ env
 buildResultSelectionSound l env s plan =
   trans
     (cong
       (idxAll
-        (toEnv (allClusterValues l env (Solution.clusterOf s)) ◃◃◃ env))
+        (toEnv (allClusterValues l env (Solution.clusterOf s)) ◅◅◅ env))
       (BuildSolution.resultSelectionMatch plan))
     (trans
       (cong
         (idxAll
-          (toEnv (allClusterValues l env (Solution.clusterOf s)) ◃◃◃ env))
+          (toEnv (allClusterValues l env (Solution.clusterOf s)) ◅◅◅ env))
         (deriveResultSelectionDefinition l s
           (BuildSolution.constraint plan)))
       (trans
@@ -3094,8 +3094,6 @@ buildResultSelectionSound l env s plan =
           (DataflowGraph.resultSources (dataflowGraph l)))
         (programResultSound l env)))
 
--- the point of this whole project
--- plan: induction with outputs outermost
 soundFromBuildSolution :
   {τ : List ATy'} {n : ℕ} →
   (p : L [] τ n) → (s : Solution p) →

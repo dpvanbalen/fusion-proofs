@@ -7,8 +7,7 @@ open import Data.Star.Decoration using (↦)
 open import Data.Star.Environment using (Ctxt; Env; lookup; _∋_)
 open import Data.Star.List using (List; []; _∷_)
 open import Data.Unit using (⊤; tt)
-open import Relation.Binary.Construct.Closure.ReflexiveTransitive
-  using (ε; _◅_)
+open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 
 open import Fusion.Utils
 
@@ -57,8 +56,8 @@ idxAll {ε} Γ all[] = tt
 idxAll {x ◅ xs} Γ (all∷ ix ai) = lookup ATy' Γ ix , idxAll {xs} Γ ai
 toEnv : {τ : ctxt} → fromATy'L τ → Environment τ
 toEnv {ε} ⊤ = ε
--- toEnv {_ ◅ ε} x = ↦ x ◃ ε
-toEnv {_ ◅ τ} (x , xs) = ↦ x ◃ toEnv {τ} xs
+-- toEnv {_ ◅ ε} x = ↦ x ◅ ε
+toEnv {_ ◅ τ} (x , xs) = ↦ x ◅ toEnv {τ} xs
 
 -- element-level expressions
 data EOp : ctxt -> ETy -> Set where
@@ -79,7 +78,7 @@ data L : ctxt → List ATy' → ℕ → Set where
   var : {τ : ATy'} {Γ : ctxt} → τ ∈ Γ → L Γ (τ ∷ []) 0
   alet : {σ τ : List ATy'} {Γ : ctxt} {i j : ℕ}
        → L Γ σ i
-       → L (σ ◃◃ Γ) τ j
+       → L (σ ◅◅ Γ) τ j
        → L Γ τ (i Data.Nat.+ j)
   op : {τ : ATy} {Γ : ctxt} → Op Γ τ → AllIn Γ (AIn τ) → L Γ (AOut τ) 1
 
@@ -111,7 +110,7 @@ leftInsExact :
   {lo ri ro ti to : List ATy'} →
   (xs : List ATy') →
   Fusion ε lo ri ro ti to →
-  Fusion xs lo ri ro (xs ◃◃ ti) to
+  Fusion xs lo ri ro (xs ◅◅ ti) to
 leftInsExact ε f = f
 leftInsExact (x ◅ xs) f = leftIn (leftInsExact xs f)
 
@@ -135,7 +134,7 @@ data K : ctxt → List ATy' → Set where
   var : {τ : ATy'} {Γ : ctxt} → τ ∈ Γ → K Γ (τ ∷ [])
   alet : {σ τ : List ATy'} {Γ : ctxt}
        → K Γ σ
-       → K (σ ◃◃ Γ) τ
+       → K (σ ◅◅ Γ) τ
        → K Γ τ
   unit : {Γ : ctxt} → K Γ []
   select : {Γ : ctxt} {τ : List ATy'} → AllIn Γ τ → K Γ τ

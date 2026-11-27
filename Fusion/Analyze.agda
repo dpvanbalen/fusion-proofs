@@ -1,9 +1,10 @@
 module Fusion.Analyze where
 
+import Data.List
+
 open import Agda.Builtin.Sigma using (_,_)
 open import Data.Bool using (Bool; false; true)
 open import Data.Fin using (Fin; inject₁; zero; suc; toℕ; _≟_)
-import Data.List
 open import Data.List using (allFin)
 open import Data.Nat using (ℕ; _≤_; _≤?_)
 open import Data.Product using (_×_; proj₁; proj₂)

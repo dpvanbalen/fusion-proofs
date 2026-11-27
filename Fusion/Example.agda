@@ -1,10 +1,10 @@
 module Fusion.Example where
 
-open import Data.Fin using (Fin)
 open import Data.Bool using (false)
+open import Data.Fin using (Fin)
+open import Data.Product using (proj₁; proj₂)
 open import Data.Star.List using ([]; _∷_)
 open import Data.Star.Pointer using (step; done)
-open import Data.Product using (proj₁; proj₂)
 open import Data.Unit using (tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)

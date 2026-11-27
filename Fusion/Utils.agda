@@ -1,29 +1,25 @@
 module Fusion.Utils where
 
 import Data.List
+
 open import Data.Fin using (Fin; splitAt; zero; suc; _↑ˡ_; _↑ʳ_)
 open import Data.List using (allFin)
 open import Data.List.Properties using (map-tabulate)
 open import Data.Nat using (ℕ; _≤_; _≤?_)
 open import Data.Product using (_×_; _,_)
-open import Data.Sum using (inj₁; inj₂)
 open import Data.Star.Decoration using (_◅◅◅_)
 open import Data.Star.List using (List)
+open import Data.Sum using (inj₁; inj₂)
 open import Level using (Level)
-open import Relation.Binary.Construct.Closure.ReflexiveTransitive
-  using (Star; ε; _◅_; _◅◅_)
-open import Relation.Binary.PropositionalEquality
-  using (_≡_; cong; refl; sym)
+open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (Star; ε; _◅_; _◅◅_)
+open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl; sym)
 open import Relation.Nullary.Decidable using (Dec; yes; no)
 
 
-_◃_ : ∀ {A : Set} {i j k : A} {T : A → A → Set} (x : T i j) (xs : Star T j k) → Star T i k
-_◃_ = _◅_ -- cons on starlist
-_◃◃_ = _◅◅_ -- append on starlist
-_◃◃◃_ = _◅◅◅_ -- append on environment
 
-listToStar : ∀ {a} {A : Set a} {B : Set} {i : A} →
-             Data.List.List B → Star (λ _ _ → B) i i
+listToStar : 
+  ∀ {a} {A : Set a} {B : Set} {i : A} →
+  Data.List.List B → Star (λ _ _ → B) i i
 listToStar Data.List.[]       = ε
 listToStar (x Data.List.∷ xs) = x ◅ listToStar xs
 

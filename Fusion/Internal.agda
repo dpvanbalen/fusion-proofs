@@ -8,8 +8,7 @@ open import Data.Star.List using (List; []; _∷_)
 open import Data.Star.Pointer using (step; done)
 open import Data.Sum using (inj₁; inj₂)
 open import Function.Base using (_∘_)
-open import Relation.Binary.Construct.Closure.ReflexiveTransitive
-  using (ε; _◅_)
+open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl)
 
 open import Fusion.Utils
@@ -44,25 +43,25 @@ ixw : {τ : ATy'} {Γ : ctxt} → τ ∈ Γ → Weakening (τ ∷ []) Γ
 ixw {_} {_ ◅ Γ} (done refl ◅ _) = wyes wempty
 ixw (step _ ◅ ix) = wno (ixw ix)
 
-wyess : {τ Γ Δ : ctxt} → Weakening Γ Δ → Weakening (τ ◃◃ Γ) (τ ◃◃ Δ)
+wyess : {τ Γ Δ : ctxt} → Weakening Γ Δ → Weakening (τ ◅◅ Γ) (τ ◅◅ Δ)
 wyess {ε} w = w
 wyess {_ ◅ _} w = wyes (wyess w)
 
-wnos : {τ Γ Δ : ctxt} → Weakening Γ Δ → Weakening Γ (τ ◃◃ Δ)
+wnos : {τ Γ Δ : ctxt} → Weakening Γ Δ → Weakening Γ (τ ◅◅ Δ)
 wnos {ε} w = w
 wnos {_ ◅ _} w = wno (wnos w)
 
-wappend : {τ σ Γ Δ : ctxt} → Weakening σ τ → Weakening Γ Δ → Weakening (σ ◃◃ Γ) (τ ◃◃ Δ)
+wappend : {τ σ Γ Δ : ctxt} → Weakening σ τ → Weakening Γ Δ → Weakening (σ ◅◅ Γ) (τ ◅◅ Δ)
 wappend wbase w = w
 wappend (wyes w) w' = wyes (wappend w w')
 wappend (wno w) w' = wno (wappend w w')
 
-wappend' : {τ σ : ctxt} → Weakening τ (τ ◃◃ σ) × Weakening σ (τ ◃◃ σ)
+wappend' : {τ σ : ctxt} → Weakening τ (τ ◅◅ σ) × Weakening σ (τ ◅◅ σ)
 wappend' {a ◅ τ} with wappend' {τ}
 ... | left , right = wyes left , wno right
 wappend' {ε} = wempty , wid
 
-wsplit : {τ Γ Δ : ctxt} → Weakening Δ (τ ◃◃ Γ) → Σ ctxt λ σ → Σ ctxt λ δ → Weakening σ τ × Weakening δ Γ × (σ ◃◃ δ ≡ Δ)
+wsplit : {τ Γ Δ : ctxt} → Weakening Δ (τ ◅◅ Γ) → Σ ctxt λ σ → Σ ctxt λ δ → Weakening σ τ × Weakening δ Γ × (σ ◅◅ δ ≡ Δ)
 wsplit {ε} {Γ} {Δ} w = [] , Δ , wbase , w , refl
 wsplit {τ ◅ _} {Γ} {Δ} (wyes w) with wsplit w
 ... | σ , δ , wτ , wΓ , eq = τ ∷ σ , δ , wyes wτ , wΓ , cong (_◅_ τ) eq

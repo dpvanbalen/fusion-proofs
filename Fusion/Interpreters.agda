@@ -2,8 +2,9 @@ module Fusion.Interpreters where
 
 open import Agda.Builtin.Sigma using (_,_)
 open import Data.Nat using (ℕ)
-open import Data.Star.List using (List)
+open import Data.Star.Decoration using (_◅◅◅_)
 open import Data.Star.Environment using (lookup)
+open import Data.Star.List using (List)
 open import Data.Unit using (⊤; tt)
 open import Function.Base using (_∘_)
 
@@ -39,7 +40,7 @@ permute' (perm-trans p q) xs = permute' p (permute' q xs)
 
 ⟦_⟧ₗ : {Γ : ctxt} {τ : List ATy'} {n : ℕ} → L Γ τ n → Environment Γ → fromATy'L τ
 ⟦ var x ⟧ₗ env = lookup ATy' env x , tt
-⟦ alet bnd scp ⟧ₗ env = ⟦ scp ⟧ₗ (toEnv (⟦ bnd ⟧ₗ env) ◃◃◃ env)
+⟦ alet bnd scp ⟧ₗ env = ⟦ scp ⟧ₗ (toEnv (⟦ bnd ⟧ₗ env) ◅◅◅ env)
 ⟦ op {τ} o ixs ⟧ₗ env = afun {τ} (⟦ o ⟧ₒ env) (idxAll env ixs)
 
 -- fusion interpreters: left in, right in, total out
@@ -80,7 +81,7 @@ permute' (perm-trans p q) xs = permute' p (permute' q xs)
 
 ⟦_⟧ₖ : {Γ : ctxt} {τ : List ATy'} → K Γ τ → Environment Γ → fromATy'L τ
 ⟦ var x ⟧ₖ env = lookup ATy' env x , tt
-⟦ alet bnd scp ⟧ₖ env = ⟦ scp ⟧ₖ (toEnv (⟦ bnd ⟧ₖ env) ◃◃◃ env)
+⟦ alet bnd scp ⟧ₖ env = ⟦ scp ⟧ₖ (toEnv (⟦ bnd ⟧ₖ env) ◅◅◅ env)
 ⟦ unit ⟧ₖ _ = tt
 ⟦ select ixs ⟧ₖ env = idxAll env ixs
 ⟦ cluster {_} {τ} c ixs ⟧ₖ env = afun {τ} (⟦ c ⟧ₓ env) (idxAll env ixs)
