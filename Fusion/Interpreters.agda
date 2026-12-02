@@ -11,15 +11,6 @@ open import Function.Base using (_∘_)
 open import Fusion.Utils
 open import Fusion.Language
 
-permute : {xs ys : List ATy'} →
-          Permutation xs ys →
-          fromATy'L xs →
-          fromATy'L ys
-permute perm-empty tt = tt
-permute (perm-keep p) (x , xs) = x , permute p xs
-permute perm-swap (x , (y , xs)) = y , (x , xs)
-permute (perm-trans p q) xs = permute q (permute p xs)
-
 permute' : {xs ys : List ATy'} →
           Permutation xs ys →
           fromATy'L ys →

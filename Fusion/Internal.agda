@@ -43,30 +43,14 @@ ixw : {τ : ATy'} {Γ : ctxt} → τ ∈ Γ → Weakening (τ ∷ []) Γ
 ixw {_} {_ ◅ Γ} (done refl ◅ _) = wyes wempty
 ixw (step _ ◅ ix) = wno (ixw ix)
 
-wyess : {τ Γ Δ : ctxt} → Weakening Γ Δ → Weakening (τ ◅◅ Γ) (τ ◅◅ Δ)
-wyess {ε} w = w
-wyess {_ ◅ _} w = wyes (wyess w)
-
 wnos : {τ Γ Δ : ctxt} → Weakening Γ Δ → Weakening Γ (τ ◅◅ Δ)
 wnos {ε} w = w
 wnos {_ ◅ _} w = wno (wnos w)
-
-wappend : {τ σ Γ Δ : ctxt} → Weakening σ τ → Weakening Γ Δ → Weakening (σ ◅◅ Γ) (τ ◅◅ Δ)
-wappend wbase w = w
-wappend (wyes w) w' = wyes (wappend w w')
-wappend (wno w) w' = wno (wappend w w')
 
 wappend' : {τ σ : ctxt} → Weakening τ (τ ◅◅ σ) × Weakening σ (τ ◅◅ σ)
 wappend' {a ◅ τ} with wappend' {τ}
 ... | left , right = wyes left , wno right
 wappend' {ε} = wempty , wid
-
-wsplit : {τ Γ Δ : ctxt} → Weakening Δ (τ ◅◅ Γ) → Σ ctxt λ σ → Σ ctxt λ δ → Weakening σ τ × Weakening δ Γ × (σ ◅◅ δ ≡ Δ)
-wsplit {ε} {Γ} {Δ} w = [] , Δ , wbase , w , refl
-wsplit {τ ◅ _} {Γ} {Δ} (wyes w) with wsplit w
-... | σ , δ , wτ , wΓ , eq = τ ∷ σ , δ , wyes wτ , wΓ , cong (_◅_ τ) eq
-wsplit {τ ◅ _} {Γ} {Δ} (wno w) with wsplit w
-... | σ , δ , wτ , wΓ , eq = σ , δ , wno wτ , wΓ , eq
 
 weakenIdx : {Γ Δ : ctxt} {τ : ATy'} → τ ∈ Γ → Weakening Γ Δ → τ ∈ Δ
 weakenIdx (done refl ◅ ix) (wno w) = step _ ◅ weakenIdx (done refl ◅ ix) w
@@ -82,17 +66,7 @@ weakenEOp : {Γ Δ : ctxt} {τ : ETy} → EOp Γ τ → Weakening Γ Δ → EOp 
 weakenEOp (prim x) w = prim x
 weakenEOp (idx x e) w = idx (weakenIdx x w) (weakenEOp e w)
 
-weakenOp : {Γ Δ : ctxt} {τ : ATy} → Op Γ τ → Weakening Γ Δ → Op Δ τ
-weakenOp (Map f) w = Map (weakenEOp f w)
-weakenOp (Generate n f) w = Generate (weakenEOp n w) (weakenEOp f w)
-weakenOp Gather _ = Gather
-
-weakenL : {Γ Δ : ctxt} {n : ℕ} {τ : List ATy'} → L Γ τ n → Weakening Γ Δ → L Δ τ n
-weakenL (var x) w = var (weakenIdx x w)
-weakenL (alet bnd scp) w = alet (weakenL bnd w) (weakenL scp (wyess w))
-weakenL (op o ixs) w = op (weakenOp o w) (weakenAllIn ixs w)
-
--- minimize the environment of an EOp, Op, or L to only those elements that it uses
+-- minimize the environment of an EOp or Op to only those elements that it uses
 strongestEOp : {Γ : ctxt} {τ : ETy} → EOp Γ τ → Σ ctxt λ γ → EOp γ τ × Weakening γ Γ
 strongestEOp (prim x) = [] , prim x , wempty
 strongestEOp (idx ix e) with strongestEOp e
@@ -106,22 +80,6 @@ strongestOp (Generate n f) with strongestEOp n | strongestEOp f
 ... | Γn , n' , wn | Γf , f' , wf with wboth wn wf
 ... | Δ , wb , wl , wr = Δ , Generate (weakenEOp n' wl) (weakenEOp f' wr) , wb
 strongestOp Gather = [] , Gather , wempty
-
-strongestAllIn : {Γ : ctxt} {τ : List ATy'} → AllIn Γ τ → Σ ctxt λ γ → AllIn γ τ × Weakening γ Γ
-strongestAllIn all[] = [] , all[] , wempty
-strongestAllIn (all∷ ix ai) with strongestAllIn ai
-... | Γ' , ai' , w with wboth (ixw ix) w
-... | Δ , wb , wl , wr = Δ , all∷ (weakenIdx (done refl ◅ ε) wl) (weakenAllIn ai' wr) , wb
-
-strongestL : {Γ : ctxt} {n : ℕ} {τ : List ATy'} → L Γ τ n → Σ ctxt λ γ → L γ τ n × Weakening γ Γ
-strongestL (var {τ} ix) = τ ∷ [] , var (done refl ◅ ε) , ixw ix
-strongestL (alet bnd scp) with strongestL bnd | strongestL scp
-... | Γb , b , wb | Γs , s , ws with wsplit ws
-... | σ , δ , whead , wtail , refl with wboth wb wtail
-... | Θ , wb , wl , wr = Θ , alet (weakenL b wl) (weakenL s (wappend whead wr)) , wb
-strongestL (op o ixs) with strongestOp o | strongestAllIn ixs
-... | Γ , o' , wo | Δ , ixs' , wxs with wboth wo wxs
-... | Θ , wb , wl , wr = Θ , op (weakenOp o' wl) (weakenAllIn ixs' wr) , wb
 
 lookupOpWithInputs :
   {Γ : ctxt} {n : ℕ} {τ : List ATy'} →

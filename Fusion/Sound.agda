@@ -2,8 +2,10 @@
 
 module Fusion.Sound where
 
+
 import Data.Fin
 import Data.List
+import Data.Unit
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Empty using (⊥-elim)
@@ -22,6 +24,8 @@ open import Function.Base using (_∘_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (concat; map; ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; cong; refl; subst; sym; trans)
 open import Relation.Nullary.Decidable using (Dec; yes; no)
+import Relation.Binary.HeterogeneousEquality as H
+open H using (_≅_)
 
 open import Fusion.Utils
 open import Fusion.Language
@@ -76,28 +80,6 @@ appendValues {xs = ε} tt ys = ys
 appendValues {xs = _ ◅ _} (x , xs) ys =
   x , appendValues xs ys
 
-record ValueSplit
-       (left right : List ATy')
-       (values : fromATy'L (left ◅◅ right)) : Set where
-  constructor valueSplit
-  field
-    leftValues : fromATy'L left
-    rightValues : fromATy'L right
-    rejoin : appendValues leftValues rightValues ≡ values
-
-splitValues :
-  {left right : List ATy'} →
-  (values : fromATy'L (left ◅◅ right)) →
-  ValueSplit left right values
-splitValues {left = ε} {right = right} values =
-  valueSplit tt values refl
-splitValues {left = _ ◅ left} {right = right} (value , values) =
-  let rest = splitValues values
-  in valueSplit
-       (value , ValueSplit.leftValues rest)
-       (ValueSplit.rightValues rest)
-       (cong (value ,_) (ValueSplit.rejoin rest))
-
 valueAtAppendLeft :
   {xs ys : List ATy'} {a : ATy'} →
   (left : fromATy'L xs) → (right : fromATy'L ys) →
@@ -126,14 +108,6 @@ valueAtSubst :
   valueAt (subst fromATy'L (sym match) values) member
 valueAtSubst values refl member = refl
 
-lookupToEnv :
-  {Γ : ctxt} {a : ATy'} →
-  (values : fromATy'L Γ) → (member : a ∈ Γ) →
-  lookup ATy' (toEnv values) member ≡ valueAt values member
-lookupToEnv (x , values) (done refl ◅ ε) = refl
-lookupToEnv (x , values) (step _ ◅ member) =
-  lookupToEnv values member
-
 idxAllAppend :
   {Γ : ctxt} {xs ys : List ATy'} →
   (env : Environment Γ) →
@@ -143,34 +117,6 @@ idxAllAppend :
 idxAllAppend env all[] right = refl
 idxAllAppend env (all∷ member left) right =
   cong (_ ,_) (idxAllAppend env left right)
-
-selectedMemberValue :
-  {Γ Δ : ctxt} {a : ATy'} →
-  (env : Environment Γ) → (selection : AllIn Γ Δ) →
-  (member : a ∈ Δ) →
-  lookup ATy' env (selectedMember selection member) ≡
-  valueAt (idxAll env selection) member
-selectedMemberValue env (all∷ selected rest) (done refl ◅ ε) = refl
-selectedMemberValue env (all∷ selected rest) (step _ ◅ member) =
-  selectedMemberValue env rest member
-
-idxAllCompose :
-  {Γ Δ inputs : ctxt} →
-  (env : Environment Γ) → (selection : AllIn Γ Δ) →
-  (members : AllIn Δ inputs) →
-  idxAll env (composeAllIn selection members) ≡
-  idxAll (toEnv (idxAll env selection)) members
-idxAllCompose env selection all[] = refl
-idxAllCompose env selection (all∷ member members) =
-  trans
-    (cong (_, idxAll env (composeAllIn selection members))
-      (trans
-        (selectedMemberValue env selection member)
-        (sym
-          (lookupToEnv (idxAll env selection) member))))
-    (cong
-      (lookup ATy' (toEnv (idxAll env selection)) member ,_)
-      (idxAllCompose env selection members))
 
 idxAllUnpermute :
   {Γ xs ys : ctxt} →
@@ -473,328 +419,6 @@ consClusterStepSound leftCluster operation split env
   leftValues environmentValues =
   fusedClusterStepSound leftCluster operation split env
     leftValues environmentValues
-
-passOutputsRoute :
-  {Γ outputs rightOutputs : List ATy'} →
-  (outputValues : fromATy'L outputs) →
-  ⟦ mergePlanToFusion
-      {Γ = Γ} {rightOutputs = rightOutputs}
-      (passOutputs {Γ = Γ} {outputs = outputs}) ⟧ri
-    tt outputValues ≡ tt
-passOutputsRoute {outputs = ε} tt = refl
-passOutputsRoute {outputs = _ ◅ _} (value , values) =
-  passOutputsRoute values
-
-routePrefixRoute :
-  {Γ prefix rightOutputs : List ATy'} {a : ATy'} →
-  (member : a ∈ prefix) →
-  (outputValues : fromATy'L prefix) →
-  ⟦ mergePlanToFusion
-      {Γ = Γ} {rightOutputs = rightOutputs}
-      (routePrefixInput {Γ = Γ} member) ⟧ri
-    tt outputValues ≡
-  (valueAt outputValues member , tt)
-routePrefixRoute (done refl ◅ ε) (value , values) = refl
-routePrefixRoute (step _ ◅ member) (value , values) =
-  routePrefixRoute member values
-
-routeEnvironmentRoute :
-  {Γ prefix rightOutputs : List ATy'} {a : ATy'} →
-  (member : a ∈ Γ) → (env : Environment Γ) →
-  (outputValues : fromATy'L prefix) →
-  ⟦ mergePlanToFusion
-      {Γ = Γ} {rightOutputs = rightOutputs}
-      (routeEnvironmentInput {prefix = prefix} member) ⟧ri
-    (lookup ATy' env member , tt) outputValues ≡
-  (lookup ATy' env member , tt)
-routeEnvironmentRoute {prefix = ε} member env tt = refl
-routeEnvironmentRoute {prefix = _ ◅ prefix}
-  member env (value , outputValues) =
-  routeEnvironmentRoute
-    {prefix = prefix} member env outputValues
-
-appendMergePlanRoute :
-  {Γ leftOutputs rightOutputs leftEnvironment rightEnvironment
-     right : List ATy'}
-  {leftInputs rightInputs : List ATy'} →
-  (left : MergePlan Γ leftOutputs leftEnvironment leftInputs) →
-  (rightPlan :
-    MergePlan Γ rightOutputs rightEnvironment rightInputs) →
-  (leftOutputValues : fromATy'L leftOutputs) →
-  (rightOutputValues : fromATy'L rightOutputs) →
-  (leftEnvironmentValues : fromATy'L leftEnvironment) →
-  (rightEnvironmentValues : fromATy'L rightEnvironment) →
-  ⟦ mergePlanToFusion
-      {rightOutputs = right}
-      (appendMergePlan left rightPlan) ⟧ri
-    (appendValues leftEnvironmentValues rightEnvironmentValues)
-    (appendValues leftOutputValues rightOutputValues) ≡
-  appendValues
-    (⟦ mergePlanToFusion {rightOutputs = right} left ⟧ri
-      leftEnvironmentValues leftOutputValues)
-    (⟦ mergePlanToFusion {rightOutputs = right} rightPlan ⟧ri
-      rightEnvironmentValues rightOutputValues)
-appendMergePlanRoute plan[] rightPlan
-  tt rightOutputValues tt rightEnvironmentValues = refl
-appendMergePlanRoute (passOutput left) rightPlan
-  (value , leftOutputValues) rightOutputValues
-  leftEnvironmentValues rightEnvironmentValues =
-  appendMergePlanRoute left rightPlan
-    leftOutputValues rightOutputValues
-    leftEnvironmentValues rightEnvironmentValues
-appendMergePlanRoute (useOutput left) rightPlan
-  (value , leftOutputValues) rightOutputValues
-  leftEnvironmentValues rightEnvironmentValues =
-  cong (value ,_)
-    (appendMergePlanRoute left rightPlan
-      leftOutputValues rightOutputValues
-      leftEnvironmentValues rightEnvironmentValues)
-appendMergePlanRoute (useEnvironment member left) rightPlan
-  leftOutputValues rightOutputValues
-  (value , leftEnvironmentValues) rightEnvironmentValues =
-  cong (value ,_)
-    (appendMergePlanRoute left rightPlan
-      leftOutputValues rightOutputValues
-      leftEnvironmentValues rightEnvironmentValues)
-
-routeEnvironmentInputsRoute :
-  {Γ inputs rightOutputs : List ATy'} →
-  (members : AllIn Γ inputs) → (env : Environment Γ) →
-  ⟦ mergePlanToFusion
-      {Γ = Γ} {rightOutputs = rightOutputs}
-      (routeEnvironmentInputs members) ⟧ri
-    (idxAll env members) tt ≡
-  idxAll env members
-routeEnvironmentInputsRoute all[] env = refl
-routeEnvironmentInputsRoute (all∷ member rest) env =
-  cong (lookup ATy' env member ,_)
-    (routeEnvironmentInputsRoute rest env)
-
-addEnvironmentInputsRoute :
-  {Γ outputs leftEnvironment extraInputs rightOutputs : List ATy'}
-  {leftInputs : List ATy'} →
-  (plan : MergePlan Γ outputs leftEnvironment leftInputs) →
-  (members : AllIn Γ extraInputs) → (env : Environment Γ) →
-  (outputValues : fromATy'L outputs) →
-  (leftEnvironmentValues : fromATy'L leftEnvironment) →
-  ⟦ mergePlanToFusion
-      {Γ = Γ} {rightOutputs = rightOutputs}
-      (addEnvironmentInputs plan members) ⟧ri
-    (appendValues
-      leftEnvironmentValues
-      (idxAll env members))
-    outputValues ≡
-  appendValues
-    (⟦ mergePlanToFusion
-       {Γ = Γ} {rightOutputs = rightOutputs} plan ⟧ri
-      leftEnvironmentValues outputValues)
-    (idxAll env members)
-addEnvironmentInputsRoute plan[] members env tt tt =
-  routeEnvironmentInputsRoute members env
-addEnvironmentInputsRoute (passOutput plan) members env
-  (value , outputValues) leftEnvironmentValues =
-  addEnvironmentInputsRoute plan members env
-    outputValues leftEnvironmentValues
-addEnvironmentInputsRoute (useOutput plan) members env
-  (value , outputValues) leftEnvironmentValues =
-  cong (value ,_)
-    (addEnvironmentInputsRoute plan members env
-      outputValues leftEnvironmentValues)
-addEnvironmentInputsRoute (useEnvironment member plan) members env
-  outputValues (value , leftEnvironmentValues) =
-  cong (value ,_)
-    (addEnvironmentInputsRoute plan members env
-      outputValues leftEnvironmentValues)
-
-routeOperationOutputMemberChoice :
-  {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ}
-  {l : L Γ τ n} {a : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) →
-  (producer : Fin n) → (outputs : List ATy') →
-  (member : a ∈ outputs) →
-  outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer))) →
-  f producer ≡ cl →
-  {indices : Data.List.List (Fin n)} →
-  (choices : ClusterChoices f cl indices) →
-  FinInList producer indices →
-  a ∈ clusterOutputsInOrderChoice l f cl choices
-routeOperationOutputMemberChoice f cl producer outputs member outputsMatch
-  sameCluster choices[] ()
-routeOperationOutputMemberChoice {l = l} f cl producer outputs member
-  outputsMatch sameCluster
-  (choices∷ choice rest)
-  (finHere refl)
-  with choice
-... | yes refl =
-  appendLeftMember
-    (subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member)
-... | no different = ⊥-elim (different sameCluster)
-routeOperationOutputMemberChoice {l = l} f cl producer outputs member
-  outputsMatch sameCluster
-  (choices∷ choice rest)
-  (finThere occurrence)
-  with choice
-... | yes refl =
-  appendRightMember
-    (routeOperationOutputMemberChoice f cl producer outputs member
-      outputsMatch sameCluster rest occurrence)
-... | no different =
-  routeOperationOutputMemberChoice f cl producer outputs member
-    outputsMatch sameCluster rest occurrence
-
-routeOperationOutputChoiceRoute :
-  {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ}
-  {l : L Γ τ n} {a : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) →
-  (producer : Fin n) → (outputs : List ATy') →
-  (member : a ∈ outputs) →
-  (outputsMatch :
-    outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer)))) →
-  (sameCluster : f producer ≡ cl) →
-  {indices : Data.List.List (Fin n)} →
-  (choices : ClusterChoices f cl indices) →
-  (occurrence : FinInList producer indices) →
-  {outputContext : List ATy'} →
-  (outputValues : fromATy'L outputContext) →
-  (outputMatch :
-    clusterOutputsInOrderChoice l f cl choices ≡ outputContext) →
-  {rightOutputs : List ATy'} →
-  ⟦ mergePlanToFusion
-      {rightOutputs = rightOutputs}
-      (routeOperationOutputChoice f cl producer outputs member
-        outputsMatch sameCluster choices occurrence) ⟧ri
-    tt (subst fromATy'L (sym outputMatch) outputValues) ≡
-  (valueAt outputValues
-    (subst (λ context → a ∈ context) outputMatch
-      (routeOperationOutputMemberChoice f cl producer outputs member
-        outputsMatch sameCluster choices occurrence)) , tt)
-routeOperationOutputChoiceRoute f cl producer outputs member outputsMatch
-  sameCluster choices[] () outputValues outputMatch
-routeOperationOutputChoiceRoute {l = l} f cl producer outputs member
-  outputsMatch sameCluster (choices∷ choice rest)
-  (finHere refl) outputValues outputMatch
-  with choice
-... | yes refl =
-  let
-    actualValues = subst fromATy'L (sym outputMatch) outputValues
-    split = splitValues actualValues
-    leftValues = ValueSplit.leftValues split
-    rightValues = ValueSplit.rightValues split
-    routed =
-        appendMergePlanRoute
-          (routePrefixInput
-            (subst (λ outputTypes → _ ∈ outputTypes)
-              outputsMatch member))
-          (passOutputs
-            {outputs = clusterOutputsInOrderChoice l f cl rest})
-          leftValues rightValues tt tt
-    selected =
-        valueAt leftValues
-          (subst (λ outputTypes → _ ∈ outputTypes)
-            outputsMatch member)
-  in
-  trans
-    (sym
-      (cong
-        (λ values →
-          ⟦ mergePlanToFusion
-              (appendMergePlan
-                (routePrefixInput
-                  (subst (λ outputTypes → _ ∈ outputTypes)
-                    outputsMatch member))
-                (passOutputs
-                  {outputs =
-                    clusterOutputsInOrderChoice l f cl rest})) ⟧ri
-            tt values)
-        (ValueSplit.rejoin split)))
-    (trans
-      (trans routed
-        (routePrefixRoute
-          (subst (λ outputTypes → _ ∈ outputTypes)
-            outputsMatch member)
-          leftValues))
-      (cong (_, tt)
-        (sym
-          (trans
-            (valueAtSubst outputValues outputMatch
-              (appendLeftMember
-                (subst (λ outputTypes → _ ∈ outputTypes)
-                  outputsMatch member)))
-            (trans
-              (sym
-                (cong
-                  (λ values →
-                    valueAt values
-                      (appendLeftMember
-                        (subst (λ outputTypes → _ ∈ outputTypes)
-                          outputsMatch member)))
-                  (ValueSplit.rejoin split)))
-              (valueAtAppendLeft leftValues rightValues
-                (subst (λ outputTypes → _ ∈ outputTypes)
-                  outputsMatch member)))))))
-... | no different = ⊥-elim (different sameCluster)
-routeOperationOutputChoiceRoute {l = l} f cl producer outputs member
-  outputsMatch sameCluster
-  (choices∷ {head = head} choice rest)
-  (finThere occurrence) outputValues outputMatch
-  with choice
-... | yes refl =
-  let
-    actualValues = subst fromATy'L (sym outputMatch) outputValues
-    split = splitValues actualValues
-    leftValues = ValueSplit.leftValues split
-    rightValues = ValueSplit.rightValues split
-    routed =
-        appendMergePlanRoute
-          (passOutputs
-            {outputs = AOut (proj₁ (proj₂ (lookupOp l head)))})
-          (routeOperationOutputChoice f cl producer outputs member
-            outputsMatch sameCluster rest occurrence)
-          leftValues rightValues tt tt
-    recursive =
-        routeOperationOutputChoiceRoute f cl producer outputs member
-          outputsMatch sameCluster rest occurrence
-          rightValues refl
-  in
-  trans
-    (sym
-      (cong
-        (λ values →
-          ⟦ mergePlanToFusion
-              (appendMergePlan
-                (passOutputs
-                  {outputs =
-                    AOut (proj₁ (proj₂ (lookupOp l head)))})
-                (routeOperationOutputChoice f cl producer outputs member
-                  outputsMatch sameCluster rest occurrence)) ⟧ri
-            tt values)
-        (ValueSplit.rejoin split)))
-    (trans routed
-      (trans recursive
-        (cong (_, tt)
-          (sym
-            (trans
-              (valueAtSubst outputValues outputMatch
-                (appendRightMember
-                  (routeOperationOutputMemberChoice f cl producer outputs member
-                    outputsMatch sameCluster rest occurrence)))
-              (trans
-                (sym
-                  (cong
-                    (λ values →
-                      valueAt values
-                        (appendRightMember
-                          (routeOperationOutputMemberChoice
-                            f cl producer outputs member
-                            outputsMatch sameCluster rest occurrence)))
-                    (ValueSplit.rejoin split)))
-                (valueAtAppendRight leftValues rightValues
-                  (routeOperationOutputMemberChoice
-                    f cl producer outputs member
-                    outputsMatch sameCluster rest occurrence))))))))
-... | no different =
-  routeOperationOutputChoiceRoute f cl producer outputs member
-    outputsMatch sameCluster rest occurrence outputValues outputMatch
 
 record PrefixSemantics
        {Γ : ctxt} {τ : List ATy'} {n : ℕ}
@@ -1121,6 +745,36 @@ clusterPrefixSemantics l env s cl consumer prior prefix
                 outputsMatch member)))
     }
 
+substHet :
+  {F : ctxt → Set} {P Q : ctxt} (match : P ≡ Q) →
+  {left : F P} {right : F Q} → left ≅ right →
+  subst F match left ≡ right
+substHet refl same = H.≅-to-≡ same
+
+clusterSingletonAddValues :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
+  (l : L Γ τ n) → (env : Environment Γ) →
+  (f : Fin n → Fin m) → (cl : Fin m) → (ix : Fin n) →
+  f ix ≡ cl → {prefix : ctxt} → (prefixValues : fromATy'L prefix) →
+  clusterOutputValues l env f cl Data.List.[ ix ] prefixValues ≅
+  appendValues prefixValues (operationOutputValue l env ix)
+clusterSingletonAddValues l env f cl ix same prefixValues
+  with f ix Data.Fin.≟ cl
+... | yes refl = H.refl
+... | no different = ⊥-elim (different same)
+
+clusterSingletonSkipValues :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
+  (l : L Γ τ n) → (env : Environment Γ) →
+  (f : Fin n → Fin m) → (cl : Fin m) → (ix : Fin n) →
+  f ix ≢ cl → {prefix : ctxt} → (prefixValues : fromATy'L prefix) →
+  clusterOutputValues l env f cl Data.List.[ ix ] prefixValues ≅
+  prefixValues
+clusterSingletonSkipValues l env f cl ix different prefixValues
+  with f ix Data.Fin.≟ cl
+... | yes same = ⊥-elim (different same)
+... | no _ = H.refl
+
 clusterPrefixAddValuesExact :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ}
   (l : L Γ τ n) → (env : Environment Γ) →
@@ -1142,7 +796,25 @@ clusterPrefixAddValuesExact :
         (clusterOutputFold l (Solution.clusterOf s) cl prior ε)
         sameCluster))
 clusterPrefixAddValuesExact l env s .(Solution.clusterOf s ix)
-  prior ix refl = {!!}
+  prior ix refl =
+  sym
+    (substHet {fromATy'L} _
+      (H.trans
+        (H.sym
+          (H.≡-subst-removable fromATy'L
+            (clusterOutputFoldAppend l (Solution.clusterOf s)
+              (Solution.clusterOf s ix) prior Data.List.[ ix ] ε)
+            (clusterOutputValues l env (Solution.clusterOf s)
+              (Solution.clusterOf s ix)
+              (prior Data.List.++ Data.List.[ ix ]) tt)))
+        (H.trans
+          (H.≡-to-≅
+            (clusterOutputValuesAppend l env (Solution.clusterOf s)
+              (Solution.clusterOf s ix) prior Data.List.[ ix ] tt))
+          (clusterSingletonAddValues l env (Solution.clusterOf s)
+            (Solution.clusterOf s ix) ix refl
+            (clusterOutputValues l env (Solution.clusterOf s)
+              (Solution.clusterOf s ix) prior tt)))))
 
 clusterPrefixAddValues :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ}
@@ -1196,8 +868,26 @@ clusterPrefixSkipValues :
           prefixMatch)
         (clusterOutputFoldSingletonSkip l (Solution.clusterOf s)
           cl ix prefix different)))
-clusterPrefixSkipValues l env s cl prior prefix prefixMatch ix different =
-  {!!}
+clusterPrefixSkipValues l env s cl prior prefix prefixMatch ix different
+  with prefixMatch
+... | refl =
+  sym
+    (substHet {fromATy'L} _
+      (H.trans
+        (H.sym
+          (H.≡-subst-removable fromATy'L
+            (clusterOutputFoldAppend l (Solution.clusterOf s) cl
+              prior Data.List.[ ix ] ε)
+            (clusterOutputValues l env (Solution.clusterOf s) cl
+              (prior Data.List.++ Data.List.[ ix ]) tt)))
+        (H.trans
+          (H.≡-to-≅
+            (clusterOutputValuesAppend l env (Solution.clusterOf s)
+              cl prior Data.List.[ ix ] tt))
+          (clusterSingletonSkipValues l env (Solution.clusterOf s)
+            cl ix different
+            (clusterOutputValues l env (Solution.clusterOf s) cl
+              prior tt)))))
 
 outputsForClusterValues :
   {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
@@ -1432,639 +1122,6 @@ clusterEnvironmentValue l env s cl =
   toEnv
     (outputsBeforeClusterValues l env (Solution.clusterOf s) cl) ◅◅◅
   env
-
-singleInputIdentity :
-  {Γ : ctxt} {a : ATy'} →
-  (inputs : AllIn Γ (a ◅ ε)) →
-  composeAllIn inputs (all∷ (done refl ◅ ε) all[]) ≡ inputs
-singleInputIdentity (all∷ member all[]) = refl
-
-strongOperationInputs :
-  {Γ : ctxt} {ty : ATy} →
-  (operation : Op Γ ty) → (inputs : AllIn Γ (AIn ty)) →
-  composeAllIn
-    (StrongOpWithInputs.inputWeakening
-      (strongOpWithInputs operation inputs))
-    (StrongOpWithInputs.inputs
-      (strongOpWithInputs operation inputs)) ≡
-  inputs
-strongOperationInputs (Map function) (all∷ input all[]) = refl
-strongOperationInputs (Generate size function) all[] = refl
-strongOperationInputs Gather
-  (all∷ indices (all∷ values all[])) = refl
-
-entryStrong :
-  {Γ : ctxt} →
-  (entry :
-    Σ ctxt λ Δ → Σ ATy λ σ → Op Δ σ × AllIn Δ (AIn σ)) →
-  StrongOpWithInputs (proj₁ entry) (proj₁ (proj₂ entry))
-entryStrong entry =
-  strongOpWithInputs
-    (proj₁ (proj₂ (proj₂ entry)))
-    (proj₂ (proj₂ (proj₂ entry)))
-
-operationInputEvidenceSelectedSound :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ}
-  {l : L Γ τ n} {s : Solution l}
-  (cl : Fin (Solution.m s)) (ix : Fin n) (prefix : ctxt) →
-  (prior : Data.List.List (Fin n)) →
-  (prefixMatch :
-    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
-  (earlier :
-    ∀ {producer} →
-    FinBefore producer ix → FinInList producer prior) →
-  (sameCluster : Solution.clusterOf s ix ≡ cl) →
-  (entry : Σ ctxt λ Δ → Σ ATy λ σ → Op Δ σ × AllIn Δ (AIn σ)) →
-  (evidence :
-    OperationInputEvidence l s cl ix prefix
-      prior prefixMatch earlier sameCluster entry
-      (entryStrong entry)) →
-  (combinedValues :
-    Environment (prefix ◅◅ clusterEnvironment l s cl)) →
-  (canonicalValues :
-    Environment (proj₁ entry)) →
-  idxAll combinedValues
-    (OperationInputEvidence.inputEnvironment evidence) ≡
-  idxAll canonicalValues
-    (StrongOpWithInputs.inputWeakening
-      (entryStrong entry)) →
-  idxAll combinedValues
-    (unpermuteAllIn
-      (SplitAllIn.reorder
-        (OperationInputEvidence.inputSplit evidence))
-      (mergePlanInputs
-        (SplitAllIn.routing
-          (OperationInputEvidence.inputSplit evidence)))) ≡
-  idxAll canonicalValues
-    (proj₂ (proj₂ (proj₂ entry)))
-operationInputEvidenceSelectedSound
-  cl ix prefix prior prefixMatch earlier sameCluster entry evidence
-  combinedValues canonicalValues inputEnvironmentSound =
-  trans
-    (cong (idxAll combinedValues)
-      (sym
-        (OperationInputEvidence.inputRoutingAgreement evidence)))
-    (trans
-      (idxAllCompose combinedValues
-        (OperationInputEvidence.inputEnvironment evidence)
-        (StrongOpWithInputs.inputs
-          (entryStrong entry)))
-      (trans
-        (cong
-          (λ values →
-            idxAll (toEnv values)
-              (StrongOpWithInputs.inputs
-                (entryStrong entry)))
-          inputEnvironmentSound)
-        (trans
-          (sym
-            (idxAllCompose canonicalValues
-              (StrongOpWithInputs.inputWeakening
-                (entryStrong entry))
-              (StrongOpWithInputs.inputs
-                (entryStrong entry))))
-          (cong (idxAll canonicalValues)
-            (strongOperationInputs
-              (proj₁ (proj₂ (proj₂ entry)))
-              (proj₂ (proj₂ (proj₂ entry))))))))
-
-{-
-mapInputEvidenceValueSound :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {s : Solution l} {a b : ETy} →
-  (cl : Fin (Solution.m s)) → (ix : Fin n) →
-  (prefix : ctxt) → (prefixValues : fromATy'L prefix) →
-  (Δ : ctxt) → (function : EOp Δ (a ⇒ b)) →
-  (inputIndex : arr a ∈ Δ) →
-  (sources : Sources l Δ) →
-  (edgeListMatch :
-    strongInputDependencies
-      (StrongOpWithInputs.inputs
-        (strongOpWithInputs (Map function)
-          (all∷ inputIndex all[])))
-      (StrongOpWithInputs.inputWeakening
-        (strongOpWithInputs (Map function)
-          (all∷ inputIndex all[])))
-      sources ix ≡
-    DataflowGraph.operationFusibleEdges (dataflowGraph l) ix) →
-  (sourcesBefore : SourcesBefore ix sources) →
-  (fusibleOrders :
-    (consumer : Fin n) →
-    FusibleOrder s
-      (DataflowGraph.operationFusibleEdges (dataflowGraph l) consumer)) →
-  (prior : Data.List.List (Fin n)) →
-  (prefixMatch :
-    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
-  (earlier :
-    ∀ {producer} →
-    FinBefore producer ix → FinInList producer prior) →
-  (sameCluster : Solution.clusterOf s ix ≡ cl) →
-  (env : Environment Γ) → (canonicalEnv : Environment Δ) →
-  (inputSound :
-    lookup ATy' canonicalEnv inputIndex ≡
-    sourceValue env (evaluateProgram l env)
-      (sourceAt sources inputIndex)) →
-  PrefixSemantics l env s cl ix prior prefix prefixValues
-    prefixMatch earlier →
-  idxAll
-    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
-    (OperationInputEvidence.inputEnvironment
-      (mapInputEvidence cl ix prefix Δ function inputIndex
-        sources entryMatch operationSourcesMatch
-        edgeListMatch sourcesBefore fusibleOrders
-        prior prefixMatch earlier sameCluster)) ≡
-  idxAll canonicalEnv (all∷ inputIndex all[])
-mapInputEvidenceValueSound {Γ = Γ} {l = l} {s = s}
-  cl ix prefix prefixValues Δ function inputIndex
-  sources edgeListMatch sourcesBefore fusibleOrders
-  prior prefixMatch earlier sameCluster env canonicalEnv
-  inputSound prefixSemantics
-  with sourceAt sources inputIndex in sourceMatch
-   | sourceBeforeAt sources sourcesBefore inputIndex
-... | externalSource external | externalBefore =
-  let inputExternal =
-        inputSound
-      selectedExternal =
-        trans
-          (lookupAppendRight prefixValues
-            (clusterEnvironmentValue l env s cl)
-            (appendRightMember
-              {Γ = outputsBeforeCluster l (Solution.clusterOf s) cl}
-              external))
-          (lookupAppendRight
-            (outputsBeforeClusterValues l env
-              (Solution.clusterOf s) cl)
-            env external)
-  in
-  cong (_, tt) (trans selectedExternal (sym inputExternal))
-... | operationSource producer outputs member outputsMatch
-    | operationBefore .member .outputsMatch producerBefore
-  with Solution.clusterOf s producer Data.Fin.≟ cl
-... | yes producerSame
-  rewrite sourceMatch =
-  let evidence =
-        mapInputEvidence cl ix prefix Δ function inputIndex
-          sources edgeListMatch sourcesBefore fusibleOrders
-          prior prefixMatch earlier sameCluster
-      inputAgreement =
-        trans
-          (sym
-            (singleInputIdentity
-              (OperationInputEvidence.inputEnvironment evidence)))
-          (OperationInputEvidence.inputRoutingAgreement evidence)
-      selectedValue =
-        lookupAppendLeft prefixValues
-          (clusterEnvironmentValue l env s cl)
-          (operationSourceInScannedPrefix l (Solution.clusterOf s)
-            cl ix prior prefix prefixMatch earlier
-            member outputsMatch producerBefore producerSame)
-  in
-  trans
-    (cong
-      (idxAll
-        (toEnv prefixValues ◅◅◅
-          clusterEnvironmentValue l env s cl))
-      inputAgreement)
-    (cong (_, tt)
-      (trans
-        selectedValue
-        (trans
-          (PrefixSemantics.sourceValueAt prefixSemantics
-            producer outputs member outputsMatch
-            producerBefore producerSame)
-          (sym inputSound))))
-... | no different =
-  let sourceMember =
-        subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member
-      canonicalEdgeMember =
-        subst (OperationEdgeInList (producer , ix))
-          edgeListMatch (operationEdgeHere refl)
-      order =
-        fusibleOrderEdge s producer ix
-          (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix)
-          canonicalEdgeMember (fusibleOrders ix)
-      clusterMember =
-        finBeforeClusterMember
-          (finBeforeFromNatLE order
-            (λ same → different (trans same sameCluster)))
-      priorMember =
-        subst
-          (λ consumerCluster →
-            _ ∈ outputsBeforeCluster l
-              (Solution.clusterOf s) consumerCluster)
-          sameCluster
-          (operationOutputBeforeCluster l (Solution.clusterOf s)
-            ix producer clusterMember sourceMember)
-      gammaMember =
-        appendLeftMember {Δ = Γ} priorMember
-      inputOperation =
-        inputSound
-      priorValue =
-        trans
-          (lookupAppendLeft
-            (outputsBeforeClusterValues l env
-              (Solution.clusterOf s) cl)
-            env priorMember)
-          (trans
-            (outputsBeforeClusterValueAtTransport
-              l env (Solution.clusterOf s) sameCluster
-              (operationOutputBeforeCluster l (Solution.clusterOf s)
-                ix producer clusterMember sourceMember))
-            (trans
-              (operationOutputBeforeClusterValue l env
-                (Solution.clusterOf s) ix producer clusterMember
-                sourceMember)
-              (valueAtSubst
-                (operationOutputValue l env producer)
-                outputsMatch member)))
-  in
-  cong (_, tt)
-    (trans
-      (lookupAppendRight prefixValues
-        (clusterEnvironmentValue l env s cl) gammaMember)
-      (trans priorValue (sym inputOperation)))
-
--}
-
-{-
-mapExternalEvidenceValueSound :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {s : Solution l} {a b : ETy} →
-  (cl : Fin (Solution.m s)) → (ix : Fin n) →
-  (prefix : ctxt) → (prefixValues : fromATy'L prefix) →
-  (Δ : ctxt) → (function : EOp Δ (a ⇒ b)) →
-  (inputIndex : arr a ∈ Δ) → (external : arr a ∈ Γ) →
-  (sources : Sources l Δ) →
-  (sourceMatch :
-    sourceAt sources inputIndex ≡ externalSource external) →
-  (entryMatch :
-    lookupOpWithInputs l ix ≡
-      (Δ , ((arr a ◅ ε) ≡> (arr b ◅ ε)) ,
-        Map function , all∷ inputIndex all[])) →
-  (operationSourcesMatch :
-    sources ≡
-    subst (λ context → Sources l context)
-      (cong proj₁ entryMatch)
-      (DataflowGraph.operationContexts (dataflowGraph l) ix)) →
-  (prior : Data.List.List (Fin n)) →
-  (prefixMatch :
-    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
-  (earlier :
-    ∀ {producer} →
-    FinBefore producer ix → FinInList producer prior) →
-  (sameCluster : Solution.clusterOf s ix ≡ cl) →
-  (env : Environment Γ) → (canonicalEnv : Environment Δ) →
-  (inputSound :
-    lookup ATy' canonicalEnv inputIndex ≡
-    sourceValue env (evaluateProgram l env) (externalSource external)) →
-  idxAll
-    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
-    (OperationInputEvidence.inputEnvironment
-      (mapInputEvidenceExternal
-        cl ix prefix Δ function inputIndex external
-        sources sourceMatch entryMatch operationSourcesMatch
-        prior prefixMatch earlier sameCluster)) ≡
-  (lookup ATy' canonicalEnv inputIndex , tt)
-mapExternalEvidenceValueSound {Γ = Γ} {l = l} {s = s}
-  cl ix prefix prefixValues Δ function inputIndex external
-  sources sourceMatch entryMatch operationSourcesMatch
-  prior prefixMatch earlier sameCluster env canonicalEnv inputSound =
-  cong (_, tt)
-    (trans
-      (trans
-        (lookupAppendRight prefixValues
-          (clusterEnvironmentValue l env s cl)
-          (appendRightMember
-            {Γ = outputsBeforeCluster l (Solution.clusterOf s) cl}
-            external))
-        (lookupAppendRight
-          (outputsBeforeClusterValues l env
-            (Solution.clusterOf s) cl)
-          env external))
-      (sym inputSound))
-
-mapOperationEvidenceValueSound :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {s : Solution l} {a b : ETy} →
-  (cl : Fin (Solution.m s)) → (ix : Fin n) →
-  (prefix : ctxt) → (prefixValues : fromATy'L prefix) →
-  (Δ : ctxt) → (function : EOp Δ (a ⇒ b)) →
-  (inputIndex : arr a ∈ Δ) →
-  (sources : Sources l Δ) →
-  (producer : Fin n) → (outputs : List ATy') →
-  (member : arr a ∈ outputs) →
-  (outputsMatch :
-    outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer)))) →
-  (sourceMatch :
-    sourceAt sources inputIndex ≡
-      operationSource producer outputs member outputsMatch) →
-  (producerBefore : FinBefore producer ix) →
-  (entryMatch :
-    lookupOpWithInputs l ix ≡
-      (Δ , ((arr a ◅ ε) ≡> (arr b ◅ ε)) ,
-        Map function , all∷ inputIndex all[])) →
-  (operationSourcesMatch :
-    sources ≡
-    subst (λ context → Sources l context)
-      (cong proj₁ entryMatch)
-      (DataflowGraph.operationContexts (dataflowGraph l) ix)) →
-  (choice : Dec (Solution.clusterOf s producer ≡ cl)) →
-  (edgeMember :
-    OperationEdgeInList (producer , ix)
-      (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix)) →
-  (fusibleOrders :
-    (consumer : Fin n) →
-    FusibleOrder s
-      (DataflowGraph.operationFusibleEdges (dataflowGraph l) consumer)) →
-  (prior : Data.List.List (Fin n)) →
-  (prefixMatch :
-    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
-  (earlier :
-    ∀ {operation} →
-    FinBefore operation ix → FinInList operation prior) →
-  (sameCluster : Solution.clusterOf s ix ≡ cl) →
-  (env : Environment Γ) → (canonicalEnv : Environment Δ) →
-  (inputSound :
-    lookup ATy' canonicalEnv inputIndex ≡
-    sourceValue env (evaluateProgram l env)
-      (operationSource producer outputs member outputsMatch)) →
-  PrefixSemantics l env s cl ix prior prefix prefixValues
-    prefixMatch earlier →
-  idxAll
-    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
-    (OperationInputEvidence.inputEnvironment
-      (mapInputEvidenceOperationChoice
-        cl ix prefix Δ function inputIndex
-        sources producer outputs member outputsMatch sourceMatch
-        producerBefore entryMatch operationSourcesMatch
-        choice edgeMember fusibleOrders prior prefixMatch earlier
-        sameCluster)) ≡
-  (lookup ATy' canonicalEnv inputIndex , tt)
-mapOperationEvidenceValueSound {Γ = Γ} {l = l} {s = s}
-  cl ix prefix prefixValues Δ function inputIndex
-  sources producer outputs member outputsMatch sourceMatch producerBefore
-  entryMatch operationSourcesMatch
-  choice edgeMember
-  fusibleOrders prior prefixMatch earlier sameCluster
-  env canonicalEnv inputSound prefixSemantics
-  with choice
-... | yes producerSame =
-  let prefixValue =
-        PrefixSemantics.sourceValueAt prefixSemantics
-          producer outputs member outputsMatch
-          producerBefore producerSame
-      selectedValue =
-        lookupAppendLeft prefixValues
-          (clusterEnvironmentValue l env s cl)
-          (operationSourceInScannedPrefix l (Solution.clusterOf s)
-            cl ix prior prefix prefixMatch earlier
-            member outputsMatch producerBefore producerSame)
-  in
-  cong (_, tt)
-    (trans selectedValue
-      (trans prefixValue (sym inputSound)))
-... | no different =
-  let sourceMember =
-        subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member
-      order =
-        fusibleOrderEdge s producer ix
-          (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix)
-          edgeMember (fusibleOrders ix)
-      clusterMember =
-        finBeforeClusterMember
-          (finBeforeFromNatLE order
-            (λ same → different (trans same sameCluster)))
-      priorMember =
-        subst
-          (λ consumerCluster →
-            _ ∈ outputsBeforeCluster l
-              (Solution.clusterOf s) consumerCluster)
-          sameCluster
-          (operationOutputBeforeCluster l (Solution.clusterOf s)
-            ix producer clusterMember sourceMember)
-      gammaMember =
-        appendLeftMember {Δ = Γ} priorMember
-      priorValue =
-        trans
-          (lookupAppendLeft
-            (outputsBeforeClusterValues l env
-              (Solution.clusterOf s) cl)
-            env priorMember)
-          (trans
-            (outputsBeforeClusterValueAtTransport
-              l env (Solution.clusterOf s) sameCluster
-              (operationOutputBeforeCluster l (Solution.clusterOf s)
-                ix producer clusterMember sourceMember))
-            (trans
-              (operationOutputBeforeClusterValue l env
-                (Solution.clusterOf s) ix producer clusterMember
-                sourceMember)
-              (valueAtSubst
-                (operationOutputValue l env producer)
-                outputsMatch member)))
-  in
-  cong (_, tt)
-    (trans
-      (lookupAppendRight prefixValues
-        (clusterEnvironmentValue l env s cl) gammaMember)
-      (trans priorValue (sym inputSound)))
-
-mapInputEvidenceValueSound :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {s : Solution l} {a b : ETy} →
-  (cl : Fin (Solution.m s)) → (ix : Fin n) →
-  (prefix : ctxt) → (prefixValues : fromATy'L prefix) →
-  (Δ : ctxt) → (function : EOp Δ (a ⇒ b)) →
-  (inputIndex : arr a ∈ Δ) →
-  (sources : Sources l Δ) →
-  (entryMatch :
-    lookupOpWithInputs l ix ≡
-      (Δ , ((arr a ◅ ε) ≡> (arr b ◅ ε)) ,
-        Map function , all∷ inputIndex all[])) →
-  (operationSourcesMatch :
-    sources ≡
-    subst (λ context → Sources l context)
-      (cong proj₁ entryMatch)
-      (DataflowGraph.operationContexts (dataflowGraph l) ix)) →
-  (edgeListMatch :
-    strongInputDependencies
-      (StrongOpWithInputs.inputs
-        (strongOpWithInputs (Map function)
-          (all∷ inputIndex all[])))
-      (StrongOpWithInputs.inputWeakening
-        (strongOpWithInputs (Map function)
-          (all∷ inputIndex all[])))
-      sources ix ≡
-    DataflowGraph.operationFusibleEdges (dataflowGraph l) ix) →
-  (sourcesBefore : SourcesBefore ix sources) →
-  (fusibleOrders :
-    (consumer : Fin n) →
-    FusibleOrder s
-      (DataflowGraph.operationFusibleEdges (dataflowGraph l) consumer)) →
-  (prior : Data.List.List (Fin n)) →
-  (prefixMatch :
-    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
-  (earlier :
-    ∀ {producer} →
-    FinBefore producer ix → FinInList producer prior) →
-  (sameCluster : Solution.clusterOf s ix ≡ cl) →
-  (env : Environment Γ) → (canonicalEnv : Environment Δ) →
-  (inputSound :
-    lookup ATy' canonicalEnv inputIndex ≡
-    sourceValue env (evaluateProgram l env)
-      (sourceAt sources inputIndex)) →
-  PrefixSemantics l env s cl ix prior prefix prefixValues
-    prefixMatch earlier →
-  idxAll
-    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
-    (OperationInputEvidence.inputEnvironment
-      (mapInputEvidence cl ix prefix Δ function inputIndex
-        sources entryMatch operationSourcesMatch
-        edgeListMatch sourcesBefore fusibleOrders
-        prior prefixMatch earlier sameCluster)) ≡
-  (lookup ATy' canonicalEnv inputIndex , tt)
-mapInputEvidenceValueSound {l = l} {s = s}
-  cl ix prefix prefixValues Δ function inputIndex
-  sources entryMatch operationSourcesMatch
-  edgeListMatch sourcesBefore fusibleOrders
-  prior prefixMatch earlier sameCluster
-  env canonicalEnv inputSound prefixSemantics
-  with sourceAt sources inputIndex in sourceMatch
-   | sourceBeforeAt sources sourcesBefore inputIndex
-... | externalSource external | externalBefore =
-  mapExternalEvidenceValueSound
-    cl ix prefix prefixValues Δ function inputIndex external
-    sources sourceMatch entryMatch operationSourcesMatch
-    prior prefixMatch earlier sameCluster
-    env canonicalEnv inputSound
-... | operationSource producer outputs member outputsMatch
-    | operationBefore .member .outputsMatch producerBefore
-  with Solution.clusterOf s producer Data.Fin.≟ cl in clusterDecision
-... | choice =
-  mapOperationEvidenceValueSound
-    cl ix prefix prefixValues Δ function inputIndex
-    sources producer outputs member outputsMatch sourceMatch producerBefore
-    entryMatch operationSourcesMatch
-    choice
-    (subst (OperationEdgeInList (producer , ix))
-      edgeListMatch (operationEdgeHere refl))
-    fusibleOrders prior prefixMatch earlier sameCluster
-    env canonicalEnv inputSound prefixSemantics
-
-derivedOperationInputEvidenceAtValueSound :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
-  (l : L Γ τ n) → (s : Solution l) →
-  (valid : Constraint l s) → (env : Environment Γ) →
-  (cl : Fin (Solution.m s)) → (ix : Fin n) →
-  (prefix : ctxt) → (prefixValues : fromATy'L prefix) →
-  (entry :
-    Σ ctxt λ Δ → Σ ATy λ σ → Op Δ σ × AllIn Δ (AIn σ)) →
-  (lookupMatch : lookupOpWithInputs l ix ≡ entry) →
-  (prior : Data.List.List (Fin n)) →
-  (prefixMatch :
-    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
-  (earlier :
-    ∀ {producer} →
-    FinBefore producer ix → FinInList producer prior) →
-  (sameCluster : Solution.clusterOf s ix ≡ cl) →
-  PrefixSemantics l env s cl ix prior prefix prefixValues
-    prefixMatch earlier →
-  idxAll
-    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
-    (OperationInputEvidence.inputEnvironment
-      (deriveOperationInputEvidenceAt l s valid cl ix prefix
-        prior prefixMatch earlier sameCluster entry lookupMatch)) ≡
-  idxAll
-    (subst Environment (cong proj₁ lookupMatch)
-      (OperationEvaluation.environment
-        (canonicalOperationEvaluation l env ix)))
-    (StrongOpWithInputs.inputWeakening
-      (entryStrong entry))
-derivedOperationInputEvidenceAtValueSound l s valid env cl ix prefix
-  prefixValues
-  (_ , ret outputs , Generate size function , all[])
-  lookupMatch
-  prior prefixMatch earlier sameCluster prefixSemantics = refl
-derivedOperationInputEvidenceAtValueSound l s valid env cl ix prefix
-  prefixValues
-  (Δ , ((arr a ◅ ε) ≡> outputs) , Map function ,
-    all∷ inputIndex all[])
-  lookupMatch
-  prior prefixMatch earlier sameCluster prefixSemantics =
-  let
-    contextMatch = cong proj₁ lookupMatch
-    graphSources =
-      DataflowGraph.operationContexts (dataflowGraph l) ix
-    sources =
-      subst (Sources l) contextMatch graphSources
-    canonicalEnv =
-      subst Environment contextMatch
-        (OperationEvaluation.environment
-          (canonicalOperationEvaluation l env ix))
-    graphMember =
-      subst (λ context → arr a ∈ context) (sym contextMatch)
-        inputIndex
-    inputSound =
-      trans
-        (lookupEnvironmentSubst contextMatch
-          (OperationEvaluation.environment
-            (canonicalOperationEvaluation l env ix))
-          inputIndex)
-        (trans
-          (canonicalOperationContextSound l env ix graphMember)
-          (cong (sourceValue env (evaluateProgram l env))
-            (sym
-              (sourceAtSubst contextMatch graphSources inputIndex))))
-  in
-  mapInputEvidenceValueSound
-    cl ix prefix prefixValues Δ function inputIndex sources
-    (mapEdgeListMatch ix Δ function inputIndex lookupMatch)
-    (sourcesBeforeTransport
-      contextMatch graphSources
-      (DataflowGraph.operationContextSourcesBefore
-        (dataflowGraph l) ix))
-    (constraintFusibleOrders valid)
-    prior prefixMatch earlier sameCluster
-    env canonicalEnv inputSound prefixSemantics
-derivedOperationInputEvidenceAtValueSound l s valid env cl ix prefix
-  prefixValues
-  (Δ , ((arr int ◅ arr value ◅ ε) ≡> (arr value ◅ ε)) ,
-    Gather , all∷ indicesIndex (all∷ valuesIndex all[]))
-  lookupMatch
-  prior prefixMatch earlier sameCluster prefixSemantics = {!!}
-
-derivedOperationInputEvidenceValueSound :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
-  (l : L Γ τ n) → (s : Solution l) →
-  (valid : Constraint l s) → (env : Environment Γ) →
-  (cl : Fin (Solution.m s)) → (ix : Fin n) →
-  (prefix : ctxt) → (prefixValues : fromATy'L prefix) →
-  (prior : Data.List.List (Fin n)) →
-  (prefixMatch :
-    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
-  (earlier :
-    ∀ {producer} →
-    FinBefore producer ix → FinInList producer prior) →
-  (sameCluster : Solution.clusterOf s ix ≡ cl) →
-  PrefixSemantics l env s cl ix prior prefix prefixValues
-    prefixMatch earlier →
-  idxAll
-    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
-    (OperationInputEvidence.inputEnvironment
-      (deriveOperationInputEvidence l s valid cl ix prefix
-        prior prefixMatch earlier sameCluster)) ≡
-  idxAll
-    (OperationEvaluation.environment
-      (canonicalOperationEvaluation l env ix))
-    (StrongOpWithInputs.inputWeakening
-      (proj₂ (proj₂ (lookupStrongOpWithInputs l ix))))
-derivedOperationInputEvidenceValueSound l s valid env cl ix prefix
-  prefixValues prior prefixMatch earlier sameCluster prefixSemantics =
-  derivedOperationInputEvidenceAtValueSound
-    l s valid env cl ix prefix prefixValues
-    (lookupOpWithInputs l ix) refl
-    prior prefixMatch earlier sameCluster prefixSemantics
--}
 
 inputSourceLocationValueSound :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ}
@@ -2402,78 +1459,6 @@ operationInputEvidenceLookupInputsSound {l = l}
         (canonicalOperationEvaluation l env ix))
       (proj₂ (proj₂ (proj₂ (lookupOpWithInputs l ix)))))
 
-{-
-deriveOperationInputEvidenceValueSound :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
-  (l : L Γ τ n) → (s : Solution l) →
-  (valid : Constraint l s) → (env : Environment Γ) →
-  (cl : Fin (Solution.m s)) → (ix : Fin n) →
-  (prefix : ctxt) → (prefixValues : fromATy'L prefix) →
-  (prior : Data.List.List (Fin n)) →
-  (prefixMatch :
-    clusterOutputFold l (Solution.clusterOf s) cl prior ε ≡ prefix) →
-  (earlier :
-    ∀ {producer} →
-    FinBefore producer ix → FinInList producer prior) →
-  (sameCluster : Solution.clusterOf s ix ≡ cl) →
-  PrefixSemantics l env s cl ix prior prefix prefixValues
-    prefixMatch earlier →
-  idxAll
-    (toEnv prefixValues ◅◅◅ clusterEnvironmentValue l env s cl)
-    (OperationInputEvidence.inputEnvironment
-      (deriveOperationInputEvidence l s valid cl ix prefix
-        prior prefixMatch earlier sameCluster)) ≡
-  idxAll
-    (OperationEvaluation.environment
-      (canonicalOperationEvaluation l env ix))
-    (StrongOpWithInputs.inputWeakening
-      (proj₂ (proj₂ (lookupStrongOpWithInputs l ix))))
-deriveOperationInputEvidenceValueSound l s valid env cl ix prefix
-  prefixValues prior prefixMatch earlier sameCluster prefixSemantics
-  with lookupOpWithInputs l ix in lookupMatch | valid
-... | _ , ret outputs , Generate size function , all[] | _ = refl
-... | Δ , ((arr a ◅ ε) ≡> _) , Map function ,
-  all∷ inputIndex all[]
-  | _ , (fusibleOrders , _) =
-  let
-    contextMatch = cong proj₁ lookupMatch
-    graphSources =
-      DataflowGraph.operationContexts (dataflowGraph l) ix
-    sources =
-      subst (Sources l) contextMatch graphSources
-    canonicalEnv =
-      subst Environment contextMatch
-        (OperationEvaluation.environment
-          (canonicalOperationEvaluation l env ix))
-    graphMember =
-      subst (λ context → arr a ∈ context) (sym contextMatch)
-        inputIndex
-    inputSound =
-      trans
-        (lookupEnvironmentSubst contextMatch
-          (OperationEvaluation.environment
-            (canonicalOperationEvaluation l env ix))
-          inputIndex)
-        (trans
-          (canonicalOperationContextSound l env ix graphMember)
-          (cong (sourceValue env (evaluateProgram l env))
-            (sym
-              (sourceAtSubst contextMatch graphSources inputIndex))))
-  in
-  mapInputEvidenceValueSound
-    cl ix prefix prefixValues Δ function inputIndex sources
-    (mapEdgeListMatch ix Δ function inputIndex lookupMatch)
-    (sourcesBeforeTransport
-      contextMatch graphSources
-      (DataflowGraph.operationContextSourcesBefore
-        (dataflowGraph l) ix))
-    fusibleOrders prior prefixMatch earlier sameCluster
-    env canonicalEnv inputSound prefixSemantics
-... | _ , ((arr int ◅ arr value ◅ ε) ≡> (arr value ◅ ε)) ,
-  Gather , all∷ indicesIndex (all∷ valuesIndex all[])
-  | _ = -- Gather input-location invariant remains to be derived.
--}
-
 renameEOpAtSound :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ}
   {l : L Γ τ n} (s : Solution l) (consumer : Fin n) →
@@ -2579,13 +1564,13 @@ renameOpAtSound :
     sourceValue env (evaluateProgram l env)
       (sourceAt sources member)) →
   (inputValues : fromATy'L (AIn ty)) →
-  afun
+  afun {ty}
     (⟦ renameOpAt {l = l} s consumer
          operation sources order ⟧ₒ
       (clusterEnvironmentValue l env s
         (Solution.clusterOf s consumer)))
     inputValues ≡
-  afun (⟦ operation ⟧ₒ localEnv) inputValues
+  afun {ty} (⟦ operation ⟧ₒ localEnv) inputValues
 renameOpAtSound s consumer env (Map function) sources order
   localEnv localSound (xs , tt) =
   cong (λ selected → (selected ∘ xs , tt))
@@ -3094,32 +2079,323 @@ buildResultSelectionSound l env s plan =
           (DataflowGraph.resultSources (dataflowGraph l)))
         (programResultSound l env)))
 
+consEnvCong :
+  {x : ATy'} (value : fromATy' x) {Δ Δ' : ctxt} → Δ ≡ Δ' →
+  {X : Environment Δ} {Y : Environment Δ'} → X ≅ Y →
+  (↦ value ◅ X) ≅ (↦ value ◅ Y)
+consEnvCong value refl H.refl = H.refl
+
+prefixEnvCong :
+  {xs Δ Δ' : ctxt} (values : fromATy'L xs) → Δ ≡ Δ' →
+  {X : Environment Δ} {Y : Environment Δ'} → X ≅ Y →
+  (toEnv values ◅◅◅ X) ≅ (toEnv values ◅◅◅ Y)
+prefixEnvCong values refl H.refl = H.refl
+
+toEnvAppend :
+  {xs ys Γ : ctxt} (left : fromATy'L xs) (right : fromATy'L ys)
+  (env : Environment Γ) →
+  (toEnv (appendValues left right) ◅◅◅ env) ≅
+  (toEnv left ◅◅◅ (toEnv right ◅◅◅ env))
+toEnvAppend {ε} tt right env = H.refl
+toEnvAppend {x ◅ xs} {ys} {Γ} (value , left) right env =
+  consEnvCong value (contextAppendAssoc xs ys Γ)
+    (toEnvAppend left right env)
+
+SchedInv :
+  {m : ℕ} {gamma outputs : Fin m → ctxt} →
+  (Genv : (cl : Fin m) → Environment (gamma cl)) →
+  (vals : (cl : Fin m) → fromATy'L (outputs cl)) →
+  {clusters : Data.List.List (Fin m)} {environment final : ctxt} →
+  ClusterSchedule gamma outputs clusters environment final →
+  Environment environment → Set
+SchedInv Genv vals scheduleDone E = Data.Unit.⊤
+SchedInv Genv vals (scheduleStep {cl = cl} eq rest) E =
+  (E ≅ Genv cl) × SchedInv Genv vals rest (toEnv (vals cl) ◅◅◅ E)
+
+scheduleEnv :
+  {m : ℕ} {gamma outputs : Fin m → ctxt} →
+  (vals : (cl : Fin m) → fromATy'L (outputs cl)) →
+  {clusters : Data.List.List (Fin m)} {environment final : ctxt} →
+  ClusterSchedule gamma outputs clusters environment final →
+  Environment environment → Environment final
+scheduleEnv vals scheduleDone E = E
+scheduleEnv vals (scheduleStep {cl = cl} eq rest) E =
+  scheduleEnv vals rest (toEnv (vals cl) ◅◅◅ E)
+
+scheduleEnvFinal :
+  {m : ℕ} {gamma outputs : Fin m → ctxt} →
+  (vals : (cl : Fin m) → fromATy'L (outputs cl)) →
+  {clusters : Data.List.List (Fin m)} {environment final : ctxt} →
+  (sched : ClusterSchedule gamma outputs clusters environment final) →
+  (E : Environment environment) →
+  scheduleEnv vals sched E ≅
+  (toEnv (clusterOutputsFromValues outputs vals clusters) ◅◅◅ E)
+scheduleEnvFinal vals scheduleDone E = H.refl
+scheduleEnvFinal vals (scheduleStep {cl = cl} {rest = rest} eq next) E =
+  H.trans
+    (scheduleEnvFinal vals next (toEnv (vals cl) ◅◅◅ E))
+    (H.sym
+      (toEnvAppend
+        (clusterOutputsFromValues _ vals rest) (vals cl) E))
+
+buildScheduledSound :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ}
+  (l : L Γ τ n) → (env : Environment Γ) →
+  (s : Solution l) → (plan : BuildSolution l s) →
+  {clusters : Data.List.List (Fin (Solution.m s))}
+  {environment final : ctxt} →
+  (sched :
+    ClusterSchedule
+      (clusterEnvironment l s)
+      (outputsForCluster l (Solution.clusterOf s))
+      clusters environment final) →
+  (E : Environment environment) →
+  SchedInv
+    (clusterEnvironmentValue l env s)
+    (outputsForClusterValues l env (Solution.clusterOf s))
+    sched E →
+  (results : AllIn final τ) →
+  ⟦ buildScheduled l s plan sched results ⟧ₖ E ≡
+  idxAll
+    (scheduleEnv
+      (outputsForClusterValues l env (Solution.clusterOf s))
+      sched E)
+    results
+buildScheduledSound l env s plan scheduleDone E tt results = refl
+buildScheduledSound l env s plan
+  (scheduleStep {cl = cl} refl rest) E (sameEnvironment , inv) results =
+  let
+    clusterValue =
+      subst
+        (λ X →
+          ⟦ builtClusterToK
+              (buildClusterScan l s plan cl
+                (BuildSolution.clusterEvidence plan cl) noCluster) ⟧ₖ X ≡
+          outputsForClusterValues l env (Solution.clusterOf s) cl)
+        (sym (H.≅-to-≡ sameEnvironment))
+        (buildClusterValuesSound l env s plan cl)
+  in
+  trans
+    (cong
+      (λ values →
+        ⟦ buildScheduled l s plan rest results ⟧ₖ (toEnv values ◅◅◅ E))
+      clusterValue)
+    (buildScheduledSound l env s plan rest
+      (toEnv (outputsForClusterValues l env (Solution.clusterOf s) cl)
+        ◅◅◅ E)
+      inv results)
+
+ChainValues :
+  {m : ℕ} {gamma outputs : Fin m → ctxt} →
+  (Genv : (cl : Fin m) → Environment (gamma cl)) →
+  (vals : (cl : Fin m) → fromATy'L (outputs cl)) →
+  {environment : ctxt} →
+  ClusterChain gamma outputs environment →
+  Environment environment → Set
+ChainValues Genv vals chainEmpty E = Data.Unit.⊤
+ChainValues {m = Data.Nat.suc m} Genv vals (chainStep first next) E =
+  (E ≅ Genv zero) ×
+  ((c : Fin m) →
+    Genv (Data.Fin.suc c) ≅
+    (toEnv (vals (Data.Fin.inject₁ c)) ◅◅◅ Genv (Data.Fin.inject₁ c)))
+
+chainValuesShift :
+  {m : ℕ}
+  {gamma outputs : Fin (Data.Nat.suc m) → ctxt} →
+  (Genv : (cl : Fin (Data.Nat.suc m)) → Environment (gamma cl)) →
+  (vals : (cl : Fin (Data.Nat.suc m)) → fromATy'L (outputs cl)) →
+  {environment : ctxt} →
+  (chain : ClusterChain gamma outputs environment) →
+  (E : Environment environment) →
+  ChainValues Genv vals chain E →
+  ChainValues
+    (λ cl → Genv (Data.Fin.suc cl)) (λ cl → vals (Data.Fin.suc cl))
+    (shiftClusterChain chain) (toEnv (vals zero) ◅◅◅ E)
+chainValuesShift {m = Data.Nat.zero} Genv vals (chainStep first next) E
+  values = tt
+chainValuesShift {m = Data.Nat.suc m} Genv vals (chainStep first next) E
+  (sameEnvironment , steps) =
+  H.trans
+    (prefixEnvCong (vals zero) (sym first) sameEnvironment)
+    (H.sym (steps zero)) ,
+  λ c → steps (Data.Fin.suc c)
+
+shiftSchedInv :
+  {m : ℕ}
+  {gamma outputs : Fin (Data.Nat.suc m) → ctxt} →
+  (Genv : (cl : Fin (Data.Nat.suc m)) → Environment (gamma cl)) →
+  (vals : (cl : Fin (Data.Nat.suc m)) → fromATy'L (outputs cl)) →
+  {clusters : Data.List.List (Fin m)} {environment final : ctxt} →
+  (sched :
+    ClusterSchedule
+      (λ cl → gamma (Data.Fin.suc cl))
+      (λ cl → outputs (Data.Fin.suc cl))
+      clusters environment final) →
+  (E : Environment environment) →
+  SchedInv (λ cl → Genv (Data.Fin.suc cl))
+    (λ cl → vals (Data.Fin.suc cl)) sched E →
+  SchedInv Genv vals (shiftClusterSchedule sched) E
+shiftSchedInv Genv vals scheduleDone E inv = tt
+shiftSchedInv Genv vals (scheduleStep eq next) E (sameEnvironment , inv) =
+  sameEnvironment , shiftSchedInv Genv vals next _ inv
+
+schedInvSubstFinal :
+  {m : ℕ} {gamma outputs : Fin m → ctxt} →
+  (Genv : (cl : Fin m) → Environment (gamma cl)) →
+  (vals : (cl : Fin m) → fromATy'L (outputs cl)) →
+  {clusters : Data.List.List (Fin m)} {environment final final' : ctxt} →
+  (eq : final ≡ final') →
+  (sched : ClusterSchedule gamma outputs clusters environment final) →
+  (E : Environment environment) →
+  SchedInv Genv vals sched E →
+  SchedInv Genv vals
+    (subst (ClusterSchedule gamma outputs clusters environment) eq sched) E
+schedInvSubstFinal Genv vals refl sched E inv = inv
+
+schedInvSubstClusters :
+  {m : ℕ} {gamma outputs : Fin m → ctxt} →
+  (Genv : (cl : Fin m) → Environment (gamma cl)) →
+  (vals : (cl : Fin m) → fromATy'L (outputs cl)) →
+  {clusters clusters' : Data.List.List (Fin m)} {environment final : ctxt} →
+  (eq : clusters ≡ clusters') →
+  (sched : ClusterSchedule gamma outputs clusters environment final) →
+  (E : Environment environment) →
+  SchedInv Genv vals sched E →
+  SchedInv Genv vals
+    (subst
+      (λ cs → ClusterSchedule gamma outputs cs environment final)
+      eq sched)
+    E
+schedInvSubstClusters Genv vals refl sched E inv = inv
+
+chainScheduleInv :
+  {m : ℕ} {gamma outputs : Fin m → ctxt} →
+  (Genv : (cl : Fin m) → Environment (gamma cl)) →
+  (vals : (cl : Fin m) → fromATy'L (outputs cl)) →
+  {environment : ctxt} →
+  (chain : ClusterChain gamma outputs environment) →
+  (E : Environment environment) →
+  ChainValues Genv vals chain E →
+  SchedInv Genv vals (scheduleFromChain chain) E
+chainScheduleInv {m = Data.Nat.zero} Genv vals chainEmpty E values = tt
+chainScheduleInv {m = Data.Nat.suc m} {gamma = gamma} {outputs = outputs}
+  Genv vals {environment = environment}
+  chain@(chainStep first next) E values@(sameEnvironment , steps) =
+  let
+    shiftedOutputs =
+      clusterOutputsFrom (λ c → outputs (Data.Fin.suc c)) (allFin m)
+    finalContextEquality =
+      trans
+        (sym (contextAppendAssoc shiftedOutputs (outputs zero) environment))
+        (cong
+          (λ prefix → prefix ◅◅ environment)
+          (sym (clusterOutputsFromSuccessor outputs)))
+    stepSchedule =
+      scheduleStep first
+        (shiftClusterSchedule
+          (scheduleFromChain (shiftClusterChain chain)))
+    inner =
+      sameEnvironment ,
+        shiftSchedInv Genv vals _ _
+          (chainScheduleInv
+            (λ cl → Genv (Data.Fin.suc cl))
+            (λ cl → vals (Data.Fin.suc cl))
+            (shiftClusterChain chain) _
+            (chainValuesShift Genv vals chain E values))
+  in
+  schedInvSubstFinal Genv vals finalContextEquality _ E
+    (schedInvSubstClusters Genv vals (sym (allFinSuccessor m))
+      stepSchedule E inner)
+
+clusterListEnvCong :
+  {m : ℕ} {Γ : ctxt} →
+  (outputs : Fin m → ctxt) →
+  (values : (cl : Fin m) → fromATy'L (outputs cl)) →
+  {xs ys : Data.List.List (Fin m)} → xs ≡ ys →
+  (env : Environment Γ) →
+  (toEnv (clusterListValues outputs values xs) ◅◅◅ env) ≅
+  (toEnv (clusterListValues outputs values ys) ◅◅◅ env)
+clusterListEnvCong outputs values refl env = H.refl
+
+clusterEnvironmentValueStep :
+  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} →
+  (l : L Γ τ n) → (env : Environment Γ) →
+  (f : Fin n → Fin (Data.Nat.suc m)) → (c : Fin m) →
+  (toEnv (outputsBeforeClusterValues l env f (Data.Fin.suc c)) ◅◅◅ env) ≅
+  (toEnv (outputsForClusterValues l env f (Data.Fin.inject₁ c)) ◅◅◅
+    (toEnv
+      (outputsBeforeClusterValues l env f (Data.Fin.inject₁ c)) ◅◅◅
+      env))
+clusterEnvironmentValueStep {Γ = Γ} l env f c =
+  H.trans
+    (toEnvAppend
+      (outputsForClusterValues l env f (Data.Fin.inject₁ c))
+      (clusterListValues
+        (outputsForCluster l f) (outputsForClusterValues l env f)
+        (Data.List.map Data.Fin.inject₁ (clustersBefore c)))
+      env)
+    (prefixEnvCong
+      (outputsForClusterValues l env f (Data.Fin.inject₁ c))
+      (cong
+        (λ labels →
+          concat (map (outputsForCluster l f) (listToStar labels)) ◅◅ Γ)
+        (sym (clustersBeforeInject₁ c)))
+      (clusterListEnvCong
+        (outputsForCluster l f) (outputsForClusterValues l env f)
+        (sym (clustersBeforeInject₁ c)) env))
+
+clusterEnvironmentChainValues :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (env : Environment Γ) → (s : Solution l) →
+  ChainValues
+    (clusterEnvironmentValue l env s)
+    (outputsForClusterValues l env (Solution.clusterOf s))
+    (clusterEnvironmentChain l s) env
+clusterEnvironmentChainValues l env record
+  { m = Data.Nat.zero ; clusterOf = clusterOf } = tt
+clusterEnvironmentChainValues l env record
+  { m = Data.Nat.suc m ; clusterOf = clusterOf } =
+  H.refl , clusterEnvironmentValueStep l env clusterOf
+
 soundFromBuildSolution :
   {τ : List ATy'} {n : ℕ} →
   (p : L [] τ n) → (s : Solution p) →
   (corr : Constraint p s) → (plan : BuildSolution p s) →
-  ⟦ p ⟧ₗ ≡
+  (env : Environment []) →
+  ⟦ p ⟧ₗ env ≡
   ⟦ buildScheduled p s plan
       (BuildSolution.schedule plan)
-      (BuildSolution.resultSelection plan) ⟧ₖ
-soundFromBuildSolution p s corr plan = {!!}
+      (BuildSolution.resultSelection plan) ⟧ₖ env
+soundFromBuildSolution p s corr plan env =
+  let
+    schedule = BuildSolution.schedule plan
+    values = outputsForClusterValues p env (Solution.clusterOf s)
+    scheduleInv =
+      subst
+        (λ sched →
+          SchedInv (clusterEnvironmentValue p env s) values sched env)
+        (sym (BuildSolution.scheduleMatch plan))
+        (chainScheduleInv
+          (clusterEnvironmentValue p env s) values
+          (clusterEnvironmentChain p s) env
+          (clusterEnvironmentChainValues p env s))
+    finalEnvironment =
+      H.≅-to-≡ (scheduleEnvFinal values schedule env)
+  in
+  trans
+    (sym (buildResultSelectionSound p env s plan))
+    (trans
+      (cong
+        (λ E → idxAll E (BuildSolution.resultSelection plan))
+        (sym finalEnvironment))
+      (sym
+        (buildScheduledSound p env s plan schedule env scheduleInv
+          (BuildSolution.resultSelection plan))))
 
 sound :
   {τ : List ATy'} {n : ℕ} →
   (p : L [] τ n) → (s : Solution p) →
-  (corr : Constraint p s) →
-  ⟦ p ⟧ₗ ≡ ⟦ optimize p s corr ⟧ₖ
-sound p s corr =
-  soundFromBuildSolution p s corr (deriveBuildSolution p s corr)
-
--- Remaining soundness plan, in top-down dependency order:
---   1. evaluate both closed programs and reduce sound to a result-value proof.
---   2. prove buildScheduled from its ClusterSchedule, carrying the evaluated
---      outputs of every already-built cluster.
---   3. prove buildClusterScan by extending that cluster's output tuple one
---      operation at a time; use the MergePlan/Fusion lemmas for routing.
---   4. the remaining leaf invariant is the one to add to
---      OperationInputEvidence: the selected prefix/environment route must
---      carry the same ValueSource as the original strong operation input.
---      Derive that invariant in Optimize.agda, then discharge the leaf without
---      changing Solution or putting extra obligations on the solver oracle.
+  (corr : Constraint p s) → (env : Environment []) →
+  ⟦ p ⟧ₗ env ≡ ⟦ optimize p s corr ⟧ₖ env
+sound p s corr env =
+  soundFromBuildSolution p s corr (deriveBuildSolution p s corr) env

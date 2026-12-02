@@ -488,79 +488,6 @@ routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
     secondMember secondMatch secondSame different rest
     firstOccurrence secondOccurrence
 
-routeOperationOutputsDecision :
-  {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
-  {a b : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) →
-  (firstProducer : Fin n) → (firstOutputs : List ATy') →
-  a ∈ firstOutputs →
-  firstOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l firstProducer))) →
-  f firstProducer ≡ cl →
-  (secondProducer : Fin n) → (secondOutputs : List ATy') →
-  b ∈ secondOutputs →
-  secondOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l secondProducer))) →
-  f secondProducer ≡ cl →
-  firstProducer ≢ secondProducer →
-  (indices : Data.List.List (Fin n)) →
-  FinInList firstProducer indices →
-  FinInList secondProducer indices →
-  Σ (List ATy') λ routedInputs →
-    Permutation (a ◅ b ◅ ε) routedInputs ×
-    MergePlan environment (clusterOutputsInOrder l f cl indices) ε routedInputs
-routeOperationOutputsDecision f cl firstProducer firstOutputs firstMember firstMatch
-  firstSame secondProducer secondOutputs secondMember secondMatch secondSame
-  different Data.List.[] () secondOccurrence
-routeOperationOutputsDecision {l = l} f cl firstProducer firstOutputs firstMember
-  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
-  secondSame different (head Data.List.∷ indices)
-  (finHere refl) (finHere refl) = ⊥-elim (different refl)
-routeOperationOutputsDecision {l = l} f cl firstProducer firstOutputs firstMember
-  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
-  secondSame different (head Data.List.∷ indices)
-  (finHere refl) (finThere secondOccurrence)
-  with f head Data.Fin.≟ cl
-... | yes refl =
-  _ , perm-keep (perm-keep perm-empty) ,
-  appendMergePlan
-    (routePrefixInput
-      (subst (λ outputTypes → _ ∈ outputTypes) firstMatch firstMember))
-    (routeOperationOutput f cl secondProducer secondOutputs secondMember
-      secondMatch secondSame indices secondOccurrence)
-... | no notSame = ⊥-elim (notSame firstSame)
-routeOperationOutputsDecision {l = l} f cl firstProducer firstOutputs firstMember
-  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
-  secondSame different (head Data.List.∷ indices)
-  (finThere firstOccurrence) (finHere refl)
-  with f head Data.Fin.≟ cl
-... | yes refl =
-  _ , perm-swap ,
-  appendMergePlan
-    (routePrefixInput
-      (subst (λ outputTypes → _ ∈ outputTypes) secondMatch secondMember))
-    (routeOperationOutput f cl firstProducer firstOutputs firstMember
-      firstMatch firstSame indices firstOccurrence)
-... | no notSame = ⊥-elim (notSame secondSame)
-routeOperationOutputsDecision {l = l} f cl firstProducer firstOutputs firstMember
-  firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
-  secondSame different (head Data.List.∷ indices)
-  (finThere firstOccurrence) (finThere secondOccurrence)
-  with f head Data.Fin.≟ cl
-... | yes refl =
-  let routed , reorder , plan =
-        routeOperationOutputsDecision f cl firstProducer firstOutputs firstMember
-          firstMatch firstSame secondProducer secondOutputs secondMember
-          secondMatch secondSame different indices
-          firstOccurrence secondOccurrence
-  in routed , reorder ,
-     appendMergePlan
-       (passOutputs {outputs = AOut (proj₁ (proj₂ (lookupOp l head)))})
-       plan
-... | no _ =
-  routeOperationOutputsDecision f cl firstProducer firstOutputs firstMember
-    firstMatch firstSame secondProducer secondOutputs secondMember
-    secondMatch secondSame different indices
-    firstOccurrence secondOccurrence
-
 routeOperationOutputs :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
   {a b : ATy'} →
@@ -646,13 +573,6 @@ weakenIdxUnderHead (done refl ◅ ε) = refl
 weakenIdxUnderHead (step _ ◅ member) =
   cong (λ selected → step _ ◅ step _ ◅ selected)
     (weakenIdxIdentity member)
-
-weakenIxw :
-  {Γ : ctxt} {a : ATy'} → (member : a ∈ Γ) →
-  weakenIdx (done refl ◅ ε) (ixw member) ≡ member
-weakenIxw (done refl ◅ ε) = refl
-weakenIxw (step _ ◅ member) =
-  cong (λ selected → step _ ◅ selected) (weakenIxw member)
 
 routeEnvironmentInputInputs :
   {Γ prefix : ctxt} {a : ATy'} →

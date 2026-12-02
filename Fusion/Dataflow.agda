@@ -329,16 +329,6 @@ transportOperationEvaluation :
   OperationEvaluation source → OperationEvaluation target
 transportOperationEvaluation refl evaluation = evaluation
 
-transportOperationEvaluationTrans :
-  {first second third :
-    Σ ctxt λ Δ → Σ ATy λ τ → Op Δ τ × AllIn Δ (AIn τ)} →
-  (left : first ≡ second) → (right : second ≡ third) →
-  (evaluation : OperationEvaluation third) →
-  transportOperationEvaluation (trans left right) evaluation ≡
-  transportOperationEvaluation left
-    (transportOperationEvaluation right evaluation)
-transportOperationEvaluationTrans refl refl evaluation = refl
-
 transportOperationEvaluationIrrelevant :
   {source target :
     Σ ctxt λ Δ → Σ ATy λ τ → Op Δ τ × AllIn Δ (AIn τ)} →
@@ -365,13 +355,6 @@ transportOperationEvaluationThrough
     (cong (transportOperationEvaluation toLeft) evaluationMatch)
     (transportOperationEvaluationIrrelevant
       toLeft toRight rightEvaluation)
-
-substTrans :
-  {A : Set} {P : A → Set} {x y z : A} →
-  (left : x ≡ y) → (right : y ≡ z) → (value : P x) →
-  subst P (trans left right) value ≡
-  subst P right (subst P left value)
-substTrans refl refl value = refl
 
 lookupTransportOperationEvaluation :
   {source target :
@@ -1022,116 +1005,6 @@ scopeAlignedOperationEvaluation
     (ProgramEvaluation.evaluationAt
       (evaluateProgram scope scopeEnvironment) ix)
     (evaluateAletScopeEvaluation bound scope env ix)
-
-boundOperationLookup :
-  {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
-  (env : Environment Γ) → (ix : Fin i) → {a : ATy'} →
-  (member :
-    a ∈ proj₁
-      (lookupOpWithInputs (alet bound scope) (ix ↑ˡ j))) →
-  lookupOperationEvaluation
-    (evaluateProgram (alet bound scope) env) (ix ↑ˡ j) member ≡
-  lookupOperationEvaluation (evaluateProgram bound env) ix
-    (subst
-      (λ entry → a ∈ proj₁ entry)
-      (lookupBoundOperation bound scope ix)
-      member)
-boundOperationLookup bound scope env ix member =
-  let fullEvaluation = evaluateProgram (alet bound scope) env
-      childEvaluation = evaluateProgram bound env
-      fullMatch =
-        ProgramEvaluation.matchesAt fullEvaluation (ix ↑ˡ _)
-      childMatch = ProgramEvaluation.matchesAt childEvaluation ix
-      operationMatch = lookupBoundOperation bound scope ix
-      alignedMatch =
-        boundAlignedOperationEvaluation
-          {whole = alet bound scope}
-          bound scope (λ operation → operation) (λ _ → refl)
-          env ix
-  in
-  trans
-    (sym
-      (lookupTransportOperationEvaluation
-        fullMatch
-        (ProgramEvaluation.evaluationAt fullEvaluation (ix ↑ˡ _))
-        member))
-    (trans
-      (cong
-        (λ operationEvaluation →
-          lookup ATy'
-            (OperationEvaluation.environment operationEvaluation)
-            member)
-        alignedMatch)
-      (trans
-        (lookupTransportOperationEvaluation
-          (trans operationMatch childMatch)
-          (ProgramEvaluation.evaluationAt childEvaluation ix)
-          member)
-        (cong
-          (λ transportedMember →
-            lookup ATy'
-              (OperationEvaluation.environment
-                (ProgramEvaluation.evaluationAt childEvaluation ix))
-              transportedMember)
-          (substTrans operationMatch childMatch member))))
-
-scopeOperationLookup :
-  {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ σ i) → (scope : L (σ ◅◅ Γ) τ j) →
-  (env : Environment Γ) → (ix : Fin j) → {a : ATy'} →
-  (member :
-    a ∈ proj₁
-      (lookupOpWithInputs (alet bound scope) (i ↑ʳ ix))) →
-  lookupOperationEvaluation
-    (evaluateProgram (alet bound scope) env) (i ↑ʳ ix) member ≡
-  lookupOperationEvaluation
-    (evaluateProgram scope
-      (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
-    ix
-    (subst
-      (λ entry → a ∈ proj₁ entry)
-      (lookupScopeOperation bound scope ix)
-      member)
-scopeOperationLookup {i = i} bound scope env ix member =
-  let fullEvaluation = evaluateProgram (alet bound scope) env
-      childEnvironment = toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env
-      childEvaluation = evaluateProgram scope childEnvironment
-      fullMatch =
-        ProgramEvaluation.matchesAt fullEvaluation (i ↑ʳ ix)
-      childMatch = ProgramEvaluation.matchesAt childEvaluation ix
-      operationMatch = lookupScopeOperation bound scope ix
-      alignedMatch =
-        scopeAlignedOperationEvaluation
-          {whole = alet bound scope}
-          bound scope (λ operation → operation) (λ _ → refl)
-          env ix
-  in
-  trans
-    (sym
-      (lookupTransportOperationEvaluation
-        fullMatch
-        (ProgramEvaluation.evaluationAt fullEvaluation (i ↑ʳ ix))
-        member))
-    (trans
-      (cong
-        (λ operationEvaluation →
-          lookup ATy'
-            (OperationEvaluation.environment operationEvaluation)
-            member)
-        alignedMatch)
-      (trans
-        (lookupTransportOperationEvaluation
-          (trans operationMatch childMatch)
-          (ProgramEvaluation.evaluationAt childEvaluation ix)
-          member)
-        (cong
-          (λ transportedMember →
-            lookup ATy'
-              (OperationEvaluation.environment
-                (ProgramEvaluation.evaluationAt childEvaluation ix))
-              transportedMember)
-          (substTrans operationMatch childMatch member))))
 
 private
   inputSourcesFrom :
@@ -1806,15 +1679,6 @@ private
     (producer , consumer) Data.List.∷
     inputDependenciesStrong rest selection sources consumer
 
-  data EdgeInList {n : ℕ} (edge : Fin n × Fin n) :
-       Data.List.List (Fin n × Fin n) → Set where
-    edgeHere :
-      ∀ {head rest} → edge ≡ head →
-      EdgeInList edge (head Data.List.∷ rest)
-    edgeThere :
-      ∀ {head rest} → EdgeInList edge rest →
-      EdgeInList edge (head Data.List.∷ rest)
-
   scalarDependencies :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
     {Δ : ctxt} {ty : ETy} →
@@ -2400,18 +2264,6 @@ programInitialSourceAt :
   {a : ATy'} → (member : a ∈ Γ) →
   sourceAt (programInitialSources l) member ≡ externalSource member
 programInitialSourceAt member =
-  inputSourceAt (λ selected → selected) member
-
-operationInputSourceAt :
-  {Γ : ctxt} {τ : ATy} {a : ATy'} →
-  (operation : Op Γ τ) → (inputs : AllIn Γ (AIn τ)) →
-  (member : a ∈ Γ) →
-  sourceAt
-    (DataflowGraph.operationContexts
-      (dataflowGraph (op operation inputs)) zero)
-    member ≡
-  externalSource member
-operationInputSourceAt operation inputs member =
   inputSourceAt (λ selected → selected) member
 
 data OperationEdgeInList {n : ℕ} (edge : Fin n × Fin n) :
