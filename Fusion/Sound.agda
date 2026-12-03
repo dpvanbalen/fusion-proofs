@@ -20,7 +20,7 @@ open import Data.Star.Pointer using (done; step)
 open import Data.Unit using (tt)
 open import Function.Base using (_∘_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (concat; map; ε; _◅_; _◅◅_)
-open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; cong; refl; subst; sym; trans)
+open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; cong; cong₂; refl; subst; sym; trans)
 open import Relation.Nullary.Decidable using (Dec; yes; no)
 import Relation.Binary.HeterogeneousEquality as H
 open H using (_≅_)
@@ -225,10 +225,10 @@ lookupAppendRight {left = _ ◅ _} (value , values) env member =
   lookupAppendRight values env member
 
 mergePlanRoute :
-  {Γ outputs envInputs inputs : List ATy'} →
+  {Γ outputs envInputs inputs rightOutputs : List ATy'} →
   (plan : MergePlan Γ outputs envInputs inputs) →
   (env : Environment Γ) → (outputValues : fromATy'L outputs) →
-  ⟦ mergePlanToFusion plan ⟧ri
+  ⟦ mergePlanToFusion {rightOutputs = rightOutputs} plan ⟧ri
     (idxAll env (mergePlanEnvironmentInputs plan))
     outputValues ≡
   idxAll (toEnv outputValues ◅◅◅ env) (mergePlanInputs plan)
@@ -240,27 +240,21 @@ mergePlanRoute (passOutput plan) env (value , outputValues) =
       (idxAllWeakenUnderHead value
         (toEnv outputValues ◅◅◅ env)
         (mergePlanInputs plan)))
-mergePlanRoute (useOutput plan) env (value , outputValues) =
-  trans
-    (cong (value ,_)
-      (mergePlanRoute plan env outputValues))
+mergePlanRoute {Γ = Γ} (useOutput plan) env (value , outputValues) =
+  cong₂ _,_
+    (sym
+      (trans
+        (cong
+          (lookup ATy' (toEnv (value , outputValues) ◅◅◅ env))
+          (weakenIdxAppendLeft {right = Γ} (done refl ◅ ε)))
+        (lookupAppendLeft (value , outputValues) env
+          (done refl ◅ ε))))
     (trans
-      (cong (_, _)
-        (sym
-          (trans
-            (cong
-              (lookup ATy' (toEnv (value , outputValues) ◅◅◅ env))
-              (weakenIdxAppendLeft (done refl ◅ ε)))
-            (lookupAppendLeft (value , outputValues) env
-              (done refl ◅ ε)))))
-      (cong
-        (lookup ATy' (toEnv (value , outputValues) ◅◅◅ env)
-          (weakenIdx (done refl ◅ ε)
-            (proj₁ (wappend' {τ = _ ◅ _}))) ,_)
-        (sym
-          (idxAllWeakenUnderHead value
-            (toEnv outputValues ◅◅◅ env)
-            (mergePlanInputs plan)))))
+      (mergePlanRoute plan env outputValues)
+      (sym
+        (idxAllWeakenUnderHead value
+          (toEnv outputValues ◅◅◅ env)
+          (mergePlanInputs plan))))
 mergePlanRoute (useEnvironment member plan) env outputValues =
   trans
     (cong (lookup ATy' env member ,_)
@@ -273,14 +267,22 @@ mergePlanRoute (useEnvironment member plan) env outputValues =
             (weakenIdxAppendRight member))
           (lookupAppendRight outputValues env member))))
 
+rightOutsExactOutputs :
+  (xs : List ATy') → (rightValues : fromATy'L xs) →
+  ⟦ rightOutsExact xs Base ⟧to tt rightValues ≡ rightValues
+rightOutsExactOutputs ε tt = refl
+rightOutsExactOutputs (x ◅ xs) (value , values) =
+  cong (value ,_) (rightOutsExactOutputs xs values)
+
 mergePlanOutputs :
-  {Γ outputs envInputs inputs : List ATy'} →
+  {Γ outputs envInputs inputs rightOutputs : List ATy'} →
   (plan : MergePlan Γ outputs envInputs inputs) →
   (outputValues : fromATy'L outputs) →
-  (rightValues : fromATy'L _) →
+  (rightValues : fromATy'L rightOutputs) →
   ⟦ mergePlanToFusion plan ⟧to outputValues rightValues ≡
   appendValues outputValues rightValues
-mergePlanOutputs plan[] tt rightValues = refl
+mergePlanOutputs {rightOutputs = rightOutputs} plan[] tt rightValues =
+  rightOutsExactOutputs rightOutputs rightValues
 mergePlanOutputs (passOutput plan) (value , outputValues) rightValues =
   cong (value ,_) (mergePlanOutputs plan outputValues rightValues)
 mergePlanOutputs (useOutput plan) (value , outputValues) rightValues =
@@ -289,7 +291,7 @@ mergePlanOutputs (useEnvironment member plan) outputValues rightValues =
   mergePlanOutputs plan outputValues rightValues
 
 leftInsLeft :
-  {leftInputs lo ri ro ti to : List ATy'} →
+  {lo ri ro ti to : List ATy'} →
   (left : List ATy') →
   (fusion : Fusion ε lo ri ro ti to) →
   (leftValues : fromATy'L left) →
@@ -303,7 +305,7 @@ leftInsLeft (x ◅ left) fusion (value , leftValues) totalValues =
     (leftInsLeft left fusion leftValues totalValues)
 
 leftInsRight :
-  {leftInputs lo ri ro ti to : List ATy'} →
+  {lo ri ro ti to : List ATy'} →
   (left : List ATy') →
   (fusion : Fusion ε lo ri ro ti to) →
   (leftValues : fromATy'L left) →
@@ -318,7 +320,7 @@ leftInsRight (x ◅ left) fusion
   leftInsRight left fusion leftValues totalValues leftOutputs
 
 leftInsOutputs :
-  {leftInputs lo ri ro ti to : List ATy'} →
+  {lo ri ro ti to : List ATy'} →
   (left : List ATy') →
   (fusion : Fusion ε lo ri ro ti to) →
   (leftOutputs : fromATy'L lo) →
@@ -329,6 +331,12 @@ leftInsOutputs ε fusion leftOutputs rightOutputs = refl
 leftInsOutputs (x ◅ left) fusion leftOutputs rightOutputs =
   leftInsOutputs left fusion leftOutputs rightOutputs
 
+afunApply :
+  (ty : ATy) → (f : fromATy ty) → (xs : fromATy'L (AIn ty)) →
+  afun {ty} f xs ≡ f xs
+afunApply (ret _) f xs = refl
+afunApply (_ ≡> _) f xs = refl
+
 fusedClusterStepSound :
   {Γ γ ρ : ctxt} {τ σ : ATy} →
   (leftCluster : Cluster Γ τ) → (operation : Op Γ σ) →
@@ -336,8 +344,8 @@ fusedClusterStepSound :
   (env : Environment Γ) →
   (leftValues : fromATy'L (AIn τ)) →
   (environmentValues : fromATy'L γ) →
-  afun
-    (⟦ fuse
+  afun {(AIn τ ◅◅ γ) ≡> (AOut τ ◅◅ AOut σ)}
+    (⟦ fuse {τₜ = (AIn τ ◅◅ γ) ≡> (AOut τ ◅◅ AOut σ)}
         (SplitAllIn.reorder split)
         (leftInsExact (AIn τ)
           (mergePlanToFusion
@@ -345,52 +353,62 @@ fusedClusterStepSound :
             (SplitAllIn.routing split)))
         leftCluster (sop operation) ⟧ₓ env)
     (appendValues leftValues environmentValues) ≡
-  appendValues
-    (afun (⟦ leftCluster ⟧ₓ env) leftValues)
-    (afun (⟦ operation ⟧ₒ env)
+  appendValues {AOut τ} {AOut σ}
+    (afun {τ} (⟦ leftCluster ⟧ₓ env) leftValues)
+    (afun {σ} (⟦ operation ⟧ₒ env)
       (permute' (SplitAllIn.reorder split)
         (⟦ mergePlanToFusion
             {rightOutputs = AOut σ}
             (SplitAllIn.routing split) ⟧ri
           environmentValues
-          (afun (⟦ leftCluster ⟧ₓ env) leftValues))))
-fusedClusterStepSound leftCluster operation split env
-  leftValues environmentValues =
+          (afun {τ} (⟦ leftCluster ⟧ₓ env) leftValues))))
+fusedClusterStepSound {γ = γ} {τ = τ} {σ = σ} leftCluster operation split env
+  leftValues environmentValues
+  rewrite afunApply τ (⟦ leftCluster ⟧ₓ env) leftValues
+        | afunApply σ (⟦ operation ⟧ₒ env)
+            (permute' (SplitAllIn.reorder split)
+              (⟦ mergePlanToFusion
+                  {rightOutputs = AOut σ}
+                  (SplitAllIn.routing split) ⟧ri
+                environmentValues
+                (⟦ leftCluster ⟧ₓ env leftValues))) =
   let
     plan = SplitAllIn.routing split
     permutation = SplitAllIn.reorder split
-    totalValues = appendValues leftValues environmentValues
-    leftOutput = afun (⟦ leftCluster ⟧ₓ env) leftValues
+    totalValues = appendValues {AIn τ} {γ} leftValues environmentValues
+    leftOutput = ⟦ leftCluster ⟧ₓ env leftValues
     routedInput =
-      ⟦ mergePlanToFusion {rightOutputs = AOut _} plan ⟧ri
+      ⟦ mergePlanToFusion {rightOutputs = AOut σ} plan ⟧ri
         environmentValues leftOutput
     rightOutput =
-      afun (⟦ operation ⟧ₒ env) (permute' permutation routedInput)
+      ⟦ operation ⟧ₒ env (permute' permutation routedInput)
     fusion =
-      leftInsExact (AIn _)
-        (mergePlanToFusion {rightOutputs = AOut _} plan)
+      leftInsExact (AIn τ)
+        (mergePlanToFusion {rightOutputs = AOut σ} plan)
   in
   trans
     (cong
-      (λ output →
-        ⟦ fusion ⟧to output
-          (afun (⟦ operation ⟧ₒ env)
+      (λ values →
+        ⟦ fusion ⟧to (⟦ leftCluster ⟧ₓ env values)
+          (⟦ operation ⟧ₒ env
             (permute' permutation
-              (⟦ fusion ⟧ri totalValues output))))
-      (leftInsLeft (AIn _) (mergePlanToFusion plan)
+              (⟦ fusion ⟧ri totalValues
+                (⟦ leftCluster ⟧ₓ env values)))))
+      (leftInsLeft (AIn τ)
+        (mergePlanToFusion {rightOutputs = AOut σ} plan)
         leftValues environmentValues))
     (trans
       (cong
         (λ routed →
           ⟦ fusion ⟧to leftOutput
-            (afun (⟦ operation ⟧ₒ env)
+            (⟦ operation ⟧ₒ env
               (permute' permutation routed)))
-        (leftInsRight (AIn _)
-          (mergePlanToFusion {rightOutputs = AOut _} plan)
+        (leftInsRight (AIn τ)
+          (mergePlanToFusion {rightOutputs = AOut σ} plan)
           leftValues environmentValues leftOutput))
       (trans
-        (leftInsOutputs (AIn _)
-          (mergePlanToFusion {rightOutputs = AOut _} plan)
+        (leftInsOutputs (AIn τ)
+          (mergePlanToFusion {rightOutputs = AOut σ} plan)
           leftOutput rightOutput)
         (mergePlanOutputs plan leftOutput rightOutput)))
 
@@ -401,18 +419,18 @@ consClusterStepSound :
   (env : Environment Γ) →
   (leftValues : fromATy'L (AIn τ)) →
   (environmentValues : fromATy'L γ) →
-  afun
+  afun {(AIn τ ◅◅ γ) ≡> (AOut τ ◅◅ AOut σ)}
     (⟦ consCluster leftCluster operation split ⟧ₓ env)
-    (appendValues leftValues environmentValues) ≡
-  appendValues
-    (afun (⟦ leftCluster ⟧ₓ env) leftValues)
-    (afun (⟦ operation ⟧ₒ env)
+    (appendValues {AIn τ} {γ} leftValues environmentValues) ≡
+  appendValues {AOut τ} {AOut σ}
+    (afun {τ} (⟦ leftCluster ⟧ₓ env) leftValues)
+    (afun {σ} (⟦ operation ⟧ₒ env)
       (permute' (SplitAllIn.reorder split)
         (⟦ mergePlanToFusion
             {rightOutputs = AOut σ}
             (SplitAllIn.routing split) ⟧ri
           environmentValues
-          (afun (⟦ leftCluster ⟧ₓ env) leftValues))))
+          (afun {τ} (⟦ leftCluster ⟧ₓ env) leftValues))))
 consClusterStepSound leftCluster operation split env
   leftValues environmentValues =
   fusedClusterStepSound leftCluster operation split env
@@ -504,7 +522,7 @@ originValuesSourceSound :
     (λ ix → refl) env (evaluateProgram l env) origins ≡
   sourceValues env (evaluateProgram l env) sources
 originValuesSourceSound l env origins[] = refl
-originValuesSourceSound l env (origins∷ origin rest) =
+originValuesSourceSound l env (origins∷ {source = source} origin rest) =
   trans
     (cong
       (_, originValues
@@ -512,7 +530,7 @@ originValuesSourceSound l env (origins∷ origin rest) =
       (originValueSourceSound l env origin))
     (cong
       (sourceValue env (evaluateProgram l env)
-        _ ,_)
+        source ,_)
       (originValuesSourceSound l env rest))
 
 programResultSound :
@@ -1057,7 +1075,7 @@ operationOutputInAllClustersValue l env f ix member =
       ix (finInAllFin ix) member refl)
 
 sourceInBuildContextValue :
-  {Γ : ctxt} {τ : List ATy'} {n m : ℕ} {a : ATy'}
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {a : ATy'}
   (l : L Γ τ n) → (env : Environment Γ) →
   (s : Solution l) → (source : ValueSource l a) →
   lookup ATy'
@@ -1105,7 +1123,10 @@ sourcesInBuildContextValue :
 sourcesInBuildContextValue l env s sources[] = refl
 sourcesInBuildContextValue l env s (sources∷ source rest) =
   trans
-    (cong (_, idxAll _ (sourcesInBuildContext l s rest))
+    (cong
+      (_, idxAll
+        (toEnv (allClusterValues l env (Solution.clusterOf s)) ◅◅◅ env)
+        (sourcesInBuildContext l s rest))
       (sourceInBuildContextValue l env s source))
     (cong
       (sourceValue env (evaluateProgram l env) source ,_)
@@ -1402,7 +1423,7 @@ idxAllSelfEntryTransport :
     Σ ctxt λ Δ → Σ ATy λ σ → Op Δ σ × AllIn Δ (AIn σ)) →
   (match : entry ≡ entry) →
   (env : Environment (proj₁ entry)) →
-  (members : AllIn (proj₁ entry) _) →
+  (members : AllIn (proj₁ entry) (AIn (proj₁ (proj₂ entry)))) →
   idxAll
     (subst Environment (cong proj₁ match) env)
     members ≡
@@ -1595,11 +1616,11 @@ derivedOperationAppliedSound :
   (inputValues :
     fromATy'L
       (AIn (proj₁ (proj₂ (lookupOp l ix))))) →
-  afun
+  afun {proj₁ (proj₂ (lookupOp l ix))}
     (⟦ deriveOperationEnvironment l s valid ix ⟧ₒ
       (clusterEnvironmentValue l env s (Solution.clusterOf s ix)))
     inputValues ≡
-  afun
+  afun {proj₁ (proj₂ (lookupOp l ix))}
     (⟦ proj₁ (proj₂ (proj₂ (lookupOpWithInputs l ix))) ⟧ₒ
       (OperationEvaluation.environment
         (canonicalOperationEvaluation l env ix)))
@@ -1624,12 +1645,12 @@ weakenedOperationAppliedSound :
   (inputValues :
     fromATy'L
       (AIn (proj₁ (proj₂ (lookupOp l ix))))) →
-  afun
+  afun {proj₁ (proj₂ (lookupOp l ix))}
     (⟦ weakenedOpAtCluster l s plan cl ix
          sameCluster ⟧ₒ
       (clusterEnvironmentValue l env s cl))
     inputValues ≡
-  afun
+  afun {proj₁ (proj₂ (lookupOp l ix))}
     (⟦ proj₁ (proj₂ (proj₂ (lookupOpWithInputs l ix))) ⟧ₒ
       (OperationEvaluation.environment
         (canonicalOperationEvaluation l env ix)))
@@ -1639,7 +1660,7 @@ weakenedOperationAppliedSound l env s plan
   trans
     (cong
         (λ operation →
-          afun
+          afun {proj₁ (proj₂ (lookupOp l ix))}
             (⟦ operation ⟧ₒ
               (clusterEnvironmentValue l env s
                 (Solution.clusterOf s ix)))
@@ -1669,7 +1690,7 @@ operationEvidenceAppliedSound :
         (proj₂ (proj₂ (lookupStrongOpWithInputs l ix)))) →
   PrefixSemantics l env s cl ix prior prefix prefixValues
     prefixMatch earlier →
-  afun
+  afun {proj₁ (proj₂ (lookupOp l ix))}
     (⟦ weakenedOpAtCluster l s plan cl ix sameCluster ⟧ₒ
         (clusterEnvironmentValue l env s cl))
     (idxAll
@@ -1707,7 +1728,7 @@ operationEvidenceAppliedSound {l = l} {s = s}
     (trans
         (cong
           (λ values →
-            afun
+            afun {proj₁ (proj₂ (lookupOp l ix))}
               (⟦ proj₁ (proj₂ (proj₂ (lookupOpWithInputs l ix))) ⟧ₒ
                 (OperationEvaluation.environment
                   (canonicalOperationEvaluation l env ix)))
@@ -1746,13 +1767,13 @@ consClusterEvidenceAppliedSound :
         (proj₂ (proj₂ (lookupStrongOpWithInputs l ix)))) →
   PrefixSemantics l env s cl ix prior (AOut leftType) prefixValues
     evidencePrefixMatch earlier →
-  afun
+  afun {leftType}
     (⟦ leftCluster ⟧ₓ
         (clusterEnvironmentValue l env s cl))
     (idxAll
         (clusterEnvironmentValue l env s cl)
         leftInputs) ≡ prefixValues →
-  afun
+  afun {(AIn leftType ◅◅ _) ≡> (AOut leftType ◅◅ _)}
     (⟦ consCluster leftCluster
            (weakenedOpAtCluster l s plan cl ix sameCluster)
            (OperationInputEvidence.inputSplit evidence) ⟧ₓ
@@ -1780,29 +1801,22 @@ consClusterEvidenceAppliedSound {l = l} {s = s}
     environmentInputsValues =
         idxAll gammaValues (mergePlanEnvironmentInputs routing)
     leftOutput =
-        afun (⟦ leftCluster ⟧ₓ gammaValues) leftInputsValues
+        afun {leftType} (⟦ leftCluster ⟧ₓ gammaValues) leftInputsValues
     rightInputs =
         idxAll (toEnv prefixValues ◅◅◅ gammaValues)
           (unpermuteAllIn permutation (mergePlanInputs routing))
     rightInputMatch =
         trans
-          (cong
-            (λ output →
-              permute' permutation
-                (⟦ mergePlanToFusion
-                    {rightOutputs =
-                      AOut (proj₁ (proj₂ (lookupOp l ix)))}
-                    routing ⟧ri
-                  environmentInputsValues output))
-            leftSound)
-          (trans
-            (cong (permute' permutation)
-              (mergePlanRoute routing gammaValues prefixValues))
-            (sym
-              (idxAllUnpermute
-                (toEnv prefixValues ◅◅◅ gammaValues)
-                permutation
-                (mergePlanInputs routing))))
+          (cong (permute' permutation)
+            (mergePlanRoute
+              {rightOutputs =
+                AOut (proj₁ (proj₂ (lookupOp l ix)))}
+              routing gammaValues prefixValues))
+          (sym
+            (idxAllUnpermute
+              (toEnv prefixValues ◅◅◅ gammaValues)
+              permutation
+              (mergePlanInputs routing)))
     rightSound =
         operationEvidenceAppliedSound env plan cl ix sameCluster
           (AOut leftType) prefixValues prior evidencePrefixMatch earlier
@@ -1810,7 +1824,7 @@ consClusterEvidenceAppliedSound {l = l} {s = s}
   in
   trans
     (cong
-        (afun
+        (afun {(AIn leftType ◅◅ _) ≡> (AOut leftType ◅◅ _)}
           (⟦ consCluster leftCluster operation split ⟧ₓ gammaValues))
         (idxAllAppend gammaValues leftInputs
           (mergePlanEnvironmentInputs routing)))
@@ -1821,7 +1835,8 @@ consClusterEvidenceAppliedSound {l = l} {s = s}
           (cong
             (λ output →
               appendValues output
-                (afun (⟦ operation ⟧ₒ gammaValues)
+                (afun {proj₁ (proj₂ (lookupOp l ix))}
+                  (⟦ operation ⟧ₒ gammaValues)
                   (permute' permutation
                     (⟦ mergePlanToFusion
                         {rightOutputs =
@@ -1829,9 +1844,11 @@ consClusterEvidenceAppliedSound {l = l} {s = s}
                         routing ⟧ri
                       environmentInputsValues output))))
             leftSound)
-          (cong (appendValues prefixValues)
+          (cong (appendValues {AOut leftType} prefixValues)
             (trans
-              (cong (afun (⟦ operation ⟧ₒ gammaValues))
+              (cong
+                (afun {proj₁ (proj₂ (lookupOp l ix))}
+                  (⟦ operation ⟧ₒ gammaValues))
                 rightInputMatch)
               rightSound))))
 
