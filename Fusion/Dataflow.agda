@@ -1,5 +1,3 @@
-{-# OPTIONS --allow-unsolved-metas #-}
-
 module Fusion.Dataflow where
 
 import Relation.Binary.HeterogeneousEquality as H
@@ -1140,7 +1138,7 @@ private
     origins∷ (mapScopeSourceOrigin bound boundOrigins origin)
       (mapScopeOutputOrigins bound boundOrigins scopeRest rest)
 
-  appendOperationContextEvidence :
+  appendOperationContextAt :
     {Ω : ctxt} {ρ : List ATy'} {n i j : ℕ}
     {boundInputs : ctxt} {boundOutputs scopeOutputs : List ATy'} →
     (whole : L Ω ρ n) →
@@ -1166,40 +1164,101 @@ private
     ((ix : Fin j) →
       SourcesBefore (embed (i ↑ʳ ix)) (scopeContexts ix)) →
     (ix : Fin (i Data.Nat.+ j)) →
+    (split : Fin i ⊎ Fin j) → splitAt i ix ≡ split →
     Σ (Sources whole
       (proj₁ (lookupOpWithInputs (alet bound scope) ix))) λ sources →
     SourcesOrigin initial embed sources ×
       SourcesBefore (embed ix) sources
-  appendOperationContextEvidence {i = i} {j = j}
+  appendOperationContextAt {i = i} {j = j}
     whole bound scope initial embed
     boundSources boundOrigins boundContexts boundContextOrigins
     boundContextBefore scopeContexts scopeContextOrigins
-    scopeContextBefore ix
-    with splitAt i ix in splitMatch
-  ... | inj₁ boundIx = let
+    scopeContextBefore ix (inj₁ boundIx) splitMatch = let
     indexMatch : (boundIx ↑ˡ j) ≡ ix
     indexMatch = trans (sym (cong (join i j) splitMatch)) (join-splitAt i j ix)
     in
-    boundContexts boundIx ,
-    (mapBoundSourcesOrigin (boundContexts boundIx)
-       (boundContextOrigins boundIx) ,
-     subst
-       (λ consumer →
-         SourcesBefore consumer (boundContexts boundIx))
-       (cong embed indexMatch)
-       (boundContextBefore boundIx))
-  ... | inj₂ scopeIx = let
+    subst
+      (λ Z →
+        Σ (Sources whole Z) (λ sources →
+          SourcesOrigin initial embed sources ×
+          SourcesBefore (embed ix) sources))
+      (sym (cong proj₁
+        (lookupAletBoundSplit bound scope ix boundIx splitMatch)))
+      (boundContexts boundIx ,
+       (mapBoundSourcesOrigin (boundContexts boundIx)
+          (boundContextOrigins boundIx) ,
+        subst
+          (λ consumer →
+            SourcesBefore consumer (boundContexts boundIx))
+          (cong embed indexMatch)
+          (boundContextBefore boundIx)))
+  appendOperationContextAt {i = i} {j = j}
+    whole bound scope initial embed
+    boundSources boundOrigins boundContexts boundContextOrigins
+    boundContextBefore scopeContexts scopeContextOrigins
+    scopeContextBefore ix (inj₂ scopeIx) splitMatch = let
     indexMatch : (i ↑ʳ scopeIx) ≡ ix
     indexMatch = trans (sym (cong (join i j) splitMatch)) (join-splitAt i j ix)
     in
-    scopeContexts scopeIx ,
-    (mapScopeOutputOrigins boundSources boundOrigins
-       (scopeContexts scopeIx) (scopeContextOrigins scopeIx) ,
-     subst
-       (λ consumer →
-         SourcesBefore consumer (scopeContexts scopeIx))
-       (cong embed indexMatch)
-       (scopeContextBefore scopeIx))
+    subst
+      (λ Z →
+        Σ (Sources whole Z) (λ sources →
+          SourcesOrigin initial embed sources ×
+          SourcesBefore (embed ix) sources))
+      (sym (cong proj₁
+        (lookupAletScopeSplit bound scope ix scopeIx splitMatch)))
+      (scopeContexts scopeIx ,
+       (mapScopeOutputOrigins boundSources boundOrigins
+          (scopeContexts scopeIx) (scopeContextOrigins scopeIx) ,
+        subst
+          (λ consumer →
+            SourcesBefore consumer (scopeContexts scopeIx))
+          (cong embed indexMatch)
+          (scopeContextBefore scopeIx)))
+
+  split-transport :
+    {A B : Set} {u v : A} (F : (x : A) → u ≡ x → B) (e : u ≡ v) →
+    F u refl ≡ F v e
+  split-transport F refl = refl
+
+  subst-member-back :
+    {A : Set} {f : A → List ATy'} {x y : A} {a : ATy'} →
+    (L : x ≡ y) → (m : a ∈ f x) →
+    subst (λ Z → a ∈ Z) (sym (cong f L))
+      (subst (λ e → a ∈ f e) L m) ≡ m
+  subst-member-back refl m = refl
+
+  subst-origin-value :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
+    {Δ : ctxt} {outputs : List ATy'} {k : ℕ}
+    {program : L Δ outputs k} {initial : Sources whole Δ}
+    {embed : Fin k → Fin n} {ix : Fin k} {a : ATy'}
+    {Z0 Z1 : List ATy'} →
+    (aligned :
+      (op : Fin k) →
+      lookupOpWithInputs whole (embed op) ≡
+      lookupOpWithInputs program op) →
+    (env : Environment Δ) →
+    (evaluation : ProgramEvaluation program env) →
+    (eq : Z0 ≡ Z1) →
+    (triple :
+      Σ (Sources whole Z0) (λ s →
+        SourcesOrigin initial embed s ×
+        SourcesBefore (embed ix) s)) →
+    (m0 : a ∈ Z0) → (m1 : a ∈ Z1) →
+    subst (λ Z → a ∈ Z) eq m0 ≡ m1 →
+    originValue aligned env evaluation
+      (sourceOriginAt
+        (proj₁ (proj₂
+          (subst
+            (λ Z → Σ (Sources whole Z) (λ s →
+              SourcesOrigin initial embed s ×
+              SourcesBefore (embed ix) s))
+            eq triple)))
+        m1)
+    ≡ originValue aligned env evaluation
+        (sourceOriginAt (proj₁ (proj₂ triple)) m0)
+  subst-origin-value aligned env evaluation refl triple m0 .m0 refl = refl
 
   record TraceResult {Γ : ctxt} {τ : List ATy'} {n : ℕ}
                      (l : L Γ τ n)
@@ -1310,7 +1369,7 @@ private
 
   mapBoundOriginValue :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
-    {Δ remaining : ctxt} {initial : Sources whole Δ}
+    {Δ : ctxt} {initial : Sources whole Δ}
     {σ ρ : List ATy'} {i j : ℕ}
     (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
     (embed : Fin (i Data.Nat.+ j) → Fin n) →
@@ -1322,7 +1381,7 @@ private
     {a : ATy'} {source : ValueSource whole a} →
     (origin :
       SourceOrigin initial
-        (λ ix → embed (ix ↑ˡ j)) source) →
+        (λ (ix : Fin i) → embed (ix ↑ˡ j)) source) →
     originValue
       {whole = whole} {program = alet bound scope} {embed = embed}
       aligned env (evaluateProgram (alet bound scope) env)
@@ -1413,8 +1472,10 @@ private
         (λ ix → embed (ix ↑ˡ j)) sources) →
     (member : a ∈ Ξ) →
     sourceOriginAt
-      (mapBoundSourcesOrigin sources origins) member ≡
-    mapBoundSourceOrigin (sourceOriginAt origins member)
+      (mapBoundSourcesOrigin {i = i} {j = j} {embed = embed} sources origins)
+      member ≡
+    mapBoundSourceOrigin {i = i} {j = j} {embed = embed}
+      (sourceOriginAt origins member)
   mapBoundOriginAt (origins∷ origin origins) (done refl ◅ ε) = refl
   mapBoundOriginAt (origins∷ origin origins) (step _ ◅ member) =
     mapBoundOriginAt origins member
@@ -1432,9 +1493,11 @@ private
         (λ ix → embed (i ↑ʳ ix)) sources) →
     (member : a ∈ Ξ) →
     sourceOriginAt
-      (mapScopeOutputOrigins bound boundOrigins sources origins) member ≡
-    mapScopeSourceOrigin bound boundOrigins
-      (sourceOriginAt origins member)
+      (mapScopeOutputOrigins {i = i} {j = j} {embed = embed}
+        bound boundOrigins sources origins)
+      member ≡
+    mapScopeSourceOrigin {i = i} {j = j} {embed = embed}
+      bound boundOrigins (sourceOriginAt origins member)
   mapScopeOriginAt boundOrigins (origins∷ origin origins)
     (done refl ◅ ε) = refl
   mapScopeOriginAt boundOrigins (origins∷ origin origins)
@@ -1517,13 +1580,12 @@ private
     (boundSources : Sources whole σ) →
     (boundOrigins :
       SourcesOrigin initial (λ ix → embed (ix ↑ˡ j)) boundSources) →
-    (boundValues : fromATy'L σ) →
     originValues
       (λ ix →
         trans (aligned (ix ↑ˡ j))
           (lookupBoundOperation bound scope ix))
       env (evaluateProgram bound env) boundOrigins ≡
-    boundValues →
+    ⟦ bound ⟧ₗ env →
     {a : ATy'} {source : ValueSource whole a} →
     (origin :
       SourceOrigin
@@ -1540,12 +1602,12 @@ private
       (λ ix →
         trans (aligned (i ↑ʳ ix))
           (lookupScopeOperation bound scope ix))
-      (toEnv boundValues ◅◅◅ env)
-      (evaluateProgram scope (toEnv boundValues ◅◅◅ env))
+      (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)
+      (evaluateProgram scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
       origin
   mapScopeOriginValue
     bound scope embed aligned env boundSources boundOrigins
-    boundValues boundResult
+    boundResult
     (initialOrigin member sourceMatch) =
     trans
       (originValueSubst
@@ -1555,10 +1617,10 @@ private
       (sym
         (appendSourceOriginValue
           bound scope embed aligned env
-          boundSources boundOrigins boundValues boundResult member))
-  mapScopeOriginValue {i = i}
+          boundSources boundOrigins (⟦ bound ⟧ₗ env) boundResult member))
+  mapScopeOriginValue {whole = whole} {i = i}
     bound scope embed aligned env boundSources boundOrigins
-    boundValues boundResult
+    boundResult
     (operationOrigin ix outputs member outputsMatch) =
     cong
       (λ operationEvaluation →
@@ -1566,7 +1628,7 @@ private
           (subst fromATy'L (sym outputsMatch)
             (OperationEvaluation.output operationEvaluation))
           member)
-      (scopeAlignedOperationEvaluation
+      (scopeAlignedOperationEvaluation {whole = whole} {i = i}
         bound scope embed aligned env ix)
 
   mapScopeOriginsValues :
@@ -1583,13 +1645,12 @@ private
     (boundSources : Sources whole σ) →
     (boundOrigins :
       SourcesOrigin initial (λ ix → embed (ix ↑ˡ j)) boundSources) →
-    (boundValues : fromATy'L σ) →
     originValues
       (λ ix →
         trans (aligned (ix ↑ˡ j))
           (lookupBoundOperation bound scope ix))
       env (evaluateProgram bound env) boundOrigins ≡
-    boundValues →
+    ⟦ bound ⟧ₗ env →
     (scopeSources : Sources whole Ξ) →
     (scopeOrigins :
       SourcesOrigin
@@ -1607,21 +1668,21 @@ private
       (λ ix →
         trans (aligned (i ↑ʳ ix))
           (lookupScopeOperation bound scope ix))
-      (toEnv boundValues ◅◅◅ env)
-      (evaluateProgram scope (toEnv boundValues ◅◅◅ env))
+      (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env)
+      (evaluateProgram scope (toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env))
       scopeOrigins
   mapScopeOriginsValues
     bound scope embed aligned env boundSources boundOrigins
-    boundValues boundResult sources[] origins[] = refl
+    boundResult sources[] origins[] = refl
   mapScopeOriginsValues {whole = whole} {i = i}
     bound scope embed aligned env boundSources boundOrigins
-    boundValues boundResult
+    boundResult
     (sources∷ source rest) (origins∷ origin origins) =
     let scopeAligned =
           λ ix →
             trans (aligned (i ↑ʳ ix))
               (lookupScopeOperation bound scope ix)
-        scopeEnvironment = toEnv boundValues ◅◅◅ env
+        scopeEnvironment = toEnv (⟦ bound ⟧ₗ env) ◅◅◅ env
         fullHead =
           originValue
             {whole = whole} {program = alet bound scope} {embed = embed}
@@ -1642,12 +1703,12 @@ private
       (cong (fullHead ,_)
         (mapScopeOriginsValues
           bound scope embed aligned env
-          boundSources boundOrigins boundValues boundResult
+          boundSources boundOrigins boundResult
           rest origins))
       (cong (_, childRest)
         (mapScopeOriginValue
           bound scope embed aligned env
-          boundSources boundOrigins boundValues boundResult
+          boundSources boundOrigins boundResult
           origin))
 
   -- Array arguments are fusible inputs; an array reached through idx is an
@@ -1772,11 +1833,12 @@ private
         scopeContextOrigins scopeContextBefore
         scopeFusible scopeInfusible =
     let contextsWithOrigins =
-          appendOperationContextEvidence whole bound scope sources
-            (λ ix → embed ix)
-            boundSources boundOrigins boundContexts boundContextOrigins
-            boundContextBefore scopeContexts scopeContextOrigins
-            scopeContextBefore
+          (λ ix →
+            appendOperationContextAt whole bound scope sources
+              (λ ix → embed ix)
+              boundSources boundOrigins boundContexts boundContextOrigins
+              boundContextBefore scopeContexts scopeContextOrigins
+              scopeContextBefore ix (splitAt _ ix) refl)
     in traceResult scopeSources
          (mapScopeOutputOrigins boundSources boundOrigins
            scopeSources scopeOrigins)
@@ -1891,12 +1953,12 @@ private
       (sourceOriginAt
         (proj₁
           (proj₂
-            (appendOperationContextEvidence
+            (appendOperationContextAt
               whole bound scope sources embed
               boundSources boundOrigins
               boundContexts boundContextOrigins boundContextBefore
               scopeContexts scopeContextOrigins scopeContextBefore
-              ix)))
+              ix (splitAt _ ix) refl)))
         member)
   traceAletOperationEnvironmentSound
     whole bound scope embed aligned sources env
@@ -1917,22 +1979,40 @@ private
           subst (λ entry → _ ∈ proj₁ entry) operationMatch member
         childOrigin =
           sourceOriginAt (boundContextOrigins boundIx) memberChild
-        mappedOrigin =
-          mapBoundSourceOrigin childOrigin
     in
     trans
       (operationLookupAletBoundSplit
         bound scope env ix boundIx splitMatch member)
       (trans
         (boundOperationSound boundIx memberChild)
-        (sym
+        (trans
+          (sym
+            (trans
+              (cong (originValue aligned env
+                  (evaluateProgram (alet bound scope) env))
+                (mapBoundOriginAt
+                  (boundContextOrigins boundIx) memberChild))
+              (mapBoundOriginValue
+                bound scope embed aligned env childOrigin)))
           (trans
-            (cong (originValue aligned env
-                (evaluateProgram (alet bound scope) env))
-              (mapBoundOriginAt
-                (boundContextOrigins boundIx) memberChild))
-            (mapBoundOriginValue
-              bound scope embed aligned env childOrigin))))
+            (sym
+              (subst-origin-value aligned env
+                (evaluateProgram (alet bound scope) env)
+                (sym (cong proj₁ operationMatch)) _ memberChild member
+                (subst-member-back operationMatch member)))
+            (sym
+              (cong
+                (λ T →
+                  originValue aligned env
+                    (evaluateProgram (alet bound scope) env)
+                    (sourceOriginAt (proj₁ (proj₂ T)) member))
+                (split-transport
+                  (λ x e →
+                    appendOperationContextAt whole bound scope sources embed
+                      boundSources boundOrigins boundContexts boundContextOrigins
+                      boundContextBefore scopeContexts scopeContextOrigins
+                      scopeContextBefore ix x e)
+                  splitMatch))))))
   ... | inj₂ scopeIx =
     let childOrigin =
           sourceOriginAt
@@ -1941,8 +2021,6 @@ private
               (lookupAletScopeSplit
                 bound scope ix scopeIx splitMatch)
               member)
-        mappedOrigin =
-          mapScopeSourceOrigin boundSources boundOrigins childOrigin
     in
     trans
       (operationLookupAletScopeSplit
@@ -1953,20 +2031,51 @@ private
             (lookupAletScopeSplit
               bound scope ix scopeIx splitMatch)
             member))
-        (sym
+        (trans
+          (sym
+            (trans
+              (cong (originValue aligned env
+                  (evaluateProgram (alet bound scope) env))
+                (mapScopeOriginAt boundOrigins
+                  (scopeContextOrigins scopeIx)
+                  (subst (λ entry → _ ∈ proj₁ entry)
+                    (lookupAletScopeSplit
+                      bound scope ix scopeIx splitMatch)
+                    member)))
+              (mapScopeOriginValue
+                bound scope embed aligned env
+                boundSources boundOrigins
+                boundResultSound childOrigin)))
           (trans
-            (cong (originValue aligned env
-                (evaluateProgram (alet bound scope) env))
-              (mapScopeOriginAt boundOrigins
-                (scopeContextOrigins scopeIx)
+            (sym
+              (subst-origin-value aligned env
+                (evaluateProgram (alet bound scope) env)
+                (sym (cong proj₁
+                  (lookupAletScopeSplit
+                    bound scope ix scopeIx splitMatch)))
+                _
                 (subst (λ entry → _ ∈ proj₁ entry)
                   (lookupAletScopeSplit
                     bound scope ix scopeIx splitMatch)
+                  member)
+                member
+                (subst-member-back
+                  (lookupAletScopeSplit
+                    bound scope ix scopeIx splitMatch)
                   member)))
-            (mapScopeOriginValue
-              bound scope embed aligned env
-              boundSources boundOrigins (⟦ bound ⟧ₗ env)
-              boundResultSound childOrigin))))
+            (sym
+              (cong
+                (λ T →
+                  originValue aligned env
+                    (evaluateProgram (alet bound scope) env)
+                    (sourceOriginAt (proj₁ (proj₂ T)) member))
+                (split-transport
+                  (λ x e →
+                    appendOperationContextAt whole bound scope sources embed
+                      boundSources boundOrigins boundContexts boundContextOrigins
+                      boundContextBefore scopeContexts scopeContextOrigins
+                      scopeContextBefore ix x e)
+                  splitMatch))))))
 
   traceProgramSemantics :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {Δ : ctxt}
@@ -2127,7 +2236,6 @@ private
             (mapScopeOriginsValues
               bound scope embed aligned env
               boundSources boundOrigins
-              (⟦ bound ⟧ₗ env)
               (TraceSemantics.resultSound boundSemantics)
               scopeSources scopeOrigins)
             (TraceSemantics.resultSound scopeSemantics)
