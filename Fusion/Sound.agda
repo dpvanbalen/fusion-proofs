@@ -2395,7 +2395,7 @@ soundFromBuildSolution p s corr plan env =
 sound :
   {τ : List ATy'} {n : ℕ} →
   (p : L [] τ n) → (s : Solution p) →
-  (corr : Constraint p s) → (env : Environment []) →
-  ⟦ p ⟧ₗ env ≡ ⟦ optimize p s corr ⟧ₖ env
-sound p s corr env =
-  soundFromBuildSolution p s corr (deriveBuildSolution p s corr) env
+  (corr : Constraint p s) →
+  ⟦ p ⟧ₗ ε ≡ ⟦ optimize p s corr ⟧ₖ ε
+sound p s corr =
+  soundFromBuildSolution p s corr (deriveBuildSolution p s corr) ε
