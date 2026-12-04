@@ -1,4 +1,3 @@
-{-# OPTIONS --allow-unsolved-metas #-}
 module Fusion.Sound where
 
 
@@ -30,6 +29,7 @@ open import Fusion.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
 open import Fusion.CodeGeneration
+open import Fusion.CodegenSound using (WF; EqL; cgSound; envRefl)
 import Data.Vec.Base as V
 open import Fusion.Internal
 open import Fusion.Analyze
@@ -243,7 +243,7 @@ mergePlanRoute (passOutput plan) env (value , outputValues) =
       (idxAllWeakenUnderHead value
         (toEnv outputValues ◅◅◅ env)
         (mergePlanInputs plan)))
-mergePlanRoute {Γ = Γ} (useOutput plan) env (value , outputValues) =
+mergePlanRoute {Γ = Γ} (useOutput _ plan) env (value , outputValues) =
   cong₂ _,_
     (sym
       (trans
@@ -288,7 +288,7 @@ mergePlanOutputs {rightOutputs = rightOutputs} plan[] tt rightValues =
   rightOutsExactOutputs rightOutputs rightValues
 mergePlanOutputs (passOutput plan) (value , outputValues) rightValues =
   cong (value ,_) (mergePlanOutputs plan outputValues rightValues)
-mergePlanOutputs (useOutput plan) (value , outputValues) rightValues =
+mergePlanOutputs (useOutput _ plan) (value , outputValues) rightValues =
   cong (value ,_) (mergePlanOutputs plan outputValues rightValues)
 mergePlanOutputs (useEnvironment member plan) outputValues rightValues =
   mergePlanOutputs plan outputValues rightValues
@@ -1524,10 +1524,10 @@ renameEOpAtSound {l = l} s consumer env (idx member index)
         ⟦ renameEOpAt s consumer index sources order ⟧ₑ
           (clusterEnvironmentValue l env s
             (Solution.clusterOf s consumer))
-      originalArray = proj₂ (lookup ATy' localEnv member)
+      originalArray = readArr (lookup ATy' localEnv member)
   in
   trans
-    (cong (λ array → proj₂ array renamedIndex) arraySound)
+    (cong (λ array → readArr array renamedIndex) arraySound)
     (cong (λ indexValue → originalArray indexValue) indexSound)
 renameEOpAtSound {l = l} s consumer env (idx member index)
   sources (clusterMember , restOrder) localEnv localSound
@@ -1537,7 +1537,7 @@ renameEOpAtSound {l = l} s consumer env (idx member index)
           consumer producer clusterMember
           (subst (λ outputTypes → _ ∈ outputTypes)
             outputsMatch outputMember)
-      originalArray = proj₂ (lookup ATy' localEnv member)
+      originalArray = readArr (lookup ATy' localEnv member)
       renamedIndex =
         ⟦ renameEOpAt s consumer index sources restOrder ⟧ₑ
           (clusterEnvironmentValue l env s
@@ -1566,7 +1566,7 @@ renameEOpAtSound {l = l} s consumer env (idx member index)
                   (localSound member)))))
   in
   trans
-    (cong (λ array → proj₂ array renamedIndex) arraySound)
+    (cong (λ array → readArr array renamedIndex) arraySound)
     (cong (λ indexValue → originalArray indexValue)
       (renameEOpAtSound s consumer env index sources restOrder
         localEnv localSound))
@@ -2420,8 +2420,12 @@ sound :
 sound p s corr =
   soundFromBuildSolution p s corr (deriveBuildSolution p s corr) ε
 
+-- codegen preserves semantics: within their ranges, the arrays of the generated imperative
+-- program equal those of the K program, for well-formed programs (WF: equal output lengths
+-- within a cluster, gathers read within range). For optimized programs the lengths follow
+-- from the shape constraint, see codegenOptimizeSound in Fusion.ShapeSound.
 codegenSound :
   {Γ : ctxt} {τ : List ATy'} →
-  (k : K Γ τ) → (env : Environment Γ) →
-  ⟦ k ⟧ₖ env ≡ idxAll {τ} (⟦ proj₁ (proj₂ (codegen k)) ⟧ᵢ env V.[]) (proj₂ (proj₂ (codegen k)))
-codegenSound k env = {!!}
+  (k : K Γ τ) → (env : Environment Γ) → WF k env →
+  EqL τ (⟦ k ⟧ₖ env) (idxAll {τ} (⟦ proj₁ (proj₂ (codegen k)) ⟧ᵢ env ∅ᵥ) (proj₂ (proj₂ (codegen k))))
+codegenSound k env wf = proj₁ (cgSound (λ p → p) k env env (envRefl env) wf)

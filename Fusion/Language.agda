@@ -86,9 +86,11 @@ data L : ctxt → List ATy' → ℕ → Set where
 data Fusion : List ATy' → List ATy' → List ATy' → List ATy' → List ATy' → List ATy' → Set where
   Base : Fusion ε ε ε ε ε ε
   Vertical : {li lo ri ro ti to : List ATy'} {x : ATy'}
+           → ℕ -- traversal order of the fused array: 0, 1, or a Gather label
            → Fusion li lo ri ro ti to
            → Fusion li (x ∷ lo) (x ∷ ri) ro ti to
   Diagonal : {li lo ri ro ti to : List ATy'} {x : ATy'}
+           → ℕ -- traversal order of the fused array
            → Fusion li lo ri ro ti to
            → Fusion li (x ∷ lo) (x ∷ ri) ro ti (x ∷ to)
   Horizontal : {li lo ri ro ti to : List ATy'} {x : ATy'}
@@ -144,18 +146,34 @@ data K : ctxt → List ATy' → Set where
 -- imperative language: mutable arrays, loops, reads and writes
 -- mutable arrays are length-tagged memory (index ↦ cell), updated in place by write
 
--- expressions; n is the number of enclosing loop indices in scope
-data IExp : ctxt → ℕ → ETy → Set where
-  iprim : {Γ : ctxt} {n : ℕ} {a : ETy} → fromETy a → IExp Γ n a
-  ivar  : {Γ : ctxt} {n : ℕ} → Fin n → IExp Γ n int -- iteration variable
-  read  : {Γ : ctxt} {n : ℕ} {a : ETy} → arr a ∈ Γ → IExp Γ n int → IExp Γ n a
-  len   : {Γ : ctxt} {n : ℕ} {a : ETy} → arr a ∈ Γ → IExp Γ n int
-  iapp  : {Γ : ctxt} {n : ℕ} {a b : ETy} → IExp Γ n (a ⇒ b) → IExp Γ n a → IExp Γ n b
+-- local scope: the types of the local variables in scope, innermost last
+data Scope : Set where
+  ∅   : Scope
+  _▸_ : Scope → ETy → Scope
 
--- statements: I Γ Δ n runs in context Γ and leaves the environment in context Δ
-data I : ctxt → ctxt → ℕ → Set where
-  skip  : {Γ : ctxt} {n : ℕ} → I Γ Γ n
-  _⨾_   : {Γ Δ Θ : ctxt} {n : ℕ} → I Γ Δ n → I Δ Θ n → I Γ Θ n
-  write : {Γ : ctxt} {n : ℕ} {a : ETy} → arr a ∈ Γ → IExp Γ n int → IExp Γ n a → I Γ Γ n
-  for   : {Γ : ctxt} {n : ℕ} → IExp Γ n int → I Γ Γ (suc n) → I Γ Γ n -- runs the body for i = 0 .. bound-1. Loop bodies can't allocate.
-  alloc : {Γ : ctxt} {n : ℕ} {a : ETy} → IExp Γ n int → IExp Γ n a → I Γ (arr a ◅ Γ) n -- new array of given length, filled with a value, prepended to the context
+-- a local variable of type a in scope Σ
+data Local : Scope → ETy → Set where
+  here  : {Σ : Scope} {a : ETy} → Local (Σ ▸ a) a
+  there : {Σ : Scope} {a b : ETy} → Local Σ a → Local (Σ ▸ b) a
+
+-- runtime values of the local variables in scope Σ
+data Locals : Scope → Set where
+  ∅ᵥ    : Locals ∅
+  _,ᵥ_  : {Σ : Scope} {a : ETy} → Locals Σ → fromETy a → Locals (Σ ▸ a)
+
+-- expressions; Σ is the local scope in which the expression is evaluated
+data IExp : ctxt → Scope → ETy → Set where
+  iprim : {Γ : ctxt} {Σ : Scope} {a : ETy} → fromETy a → IExp Γ Σ a
+  ivar  : {Γ : ctxt} {Σ : Scope} {a : ETy} → Local Σ a → IExp Γ Σ a
+  read  : {Γ : ctxt} {Σ : Scope} {a : ETy} → arr a ∈ Γ → IExp Γ Σ int → IExp Γ Σ a
+  len   : {Γ : ctxt} {Σ : Scope} {a : ETy} → arr a ∈ Γ → IExp Γ Σ int
+  iapp  : {Γ : ctxt} {Σ : Scope} {a b : ETy} → IExp Γ Σ (a ⇒ b) → IExp Γ Σ a → IExp Γ Σ b
+
+-- statements: I Γ Δ Σ runs in context Γ and leaves the environment in context Δ
+data I : ctxt → ctxt → Scope → Set where
+  skip  : {Γ : ctxt} {Σ : Scope} → I Γ Γ Σ
+  _⨾_   : {Γ Δ Θ : ctxt} {Σ : Scope} → I Γ Δ Σ → I Δ Θ Σ → I Γ Θ Σ
+  write : {Γ : ctxt} {Σ : Scope} {a : ETy} → arr a ∈ Γ → IExp Γ Σ int → IExp Γ Σ a → I Γ Γ Σ
+  for   : {Γ : ctxt} {Σ : Scope} → IExp Γ Σ int → I Γ Γ (Σ ▸ int) → I Γ Γ Σ -- runs the body for i = 0 .. bound-1. Loop bodies can't allocate.
+  alloc : {Γ : ctxt} {Σ : Scope} {a : ETy} → IExp Γ Σ int → IExp Γ Σ a → I Γ (arr a ◅ Γ) Σ -- new array of given length, filled with a value, prepended to the context
+  bind  : {Γ Δ : ctxt} {Σ : Scope} {a : ETy} → IExp Γ Σ a → I Γ Δ (Σ ▸ a) → I Γ Δ Σ -- evaluates the expression into a local variable for the statement

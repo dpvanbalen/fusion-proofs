@@ -2,13 +2,15 @@ module Fusion.Analyze where
 
 import Data.List
 
-open import Agda.Builtin.Sigma using (_,_)
+open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Bool using (Bool; false; true)
 open import Data.Fin using (Fin; inject₁; zero; suc; toℕ; _≟_)
 open import Data.List using (allFin)
 open import Data.Nat using (ℕ; _≤_; _≤?_)
 open import Data.Product using (_×_; proj₁; proj₂)
 open import Data.Star.List using (List)
+open import Data.Star.Pointer using (done; step)
+open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Data.Unit using (⊤; tt)
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl)
 open import Relation.Nullary.Decidable using (Dec; yes; no)
@@ -191,6 +193,104 @@ operationTraversalAt l s ix =
     (proj₂ (proj₂ (proj₂ entry)))
     (DataflowGraph.operationContexts (dataflowGraph l) ix)
 
+-- Symbolic lengths of arrays, to require that the outputs of a cluster agree: a program
+-- input (by its position), a literal size, or unknown (that operation's own output).
+data Shape (n : ℕ) : Set where
+  shExt : ℕ → Shape n
+  shConst : ℕ → Shape n
+  shOp : Fin n → Shape n
+
+ptrPos : {Γ : ctxt} {a : ATy'} → a ∈ Γ → ℕ
+ptrPos (done refl ◅ ε) = 0
+ptrPos (step _ ◅ p) = Data.Nat.suc (ptrPos p)
+
+decideShape : {n : ℕ} (x y : Shape n) → Dec (x ≡ y)
+decideShape (shExt a) (shExt b) with a Data.Nat.≟ b
+... | yes refl = yes refl
+... | no ne = no λ { refl → ne refl }
+decideShape (shExt _) (shConst _) = no λ ()
+decideShape (shExt _) (shOp _) = no λ ()
+decideShape (shConst _) (shExt _) = no λ ()
+decideShape (shConst a) (shConst b) with a Data.Nat.≟ b
+... | yes refl = yes refl
+... | no ne = no λ { refl → ne refl }
+decideShape (shConst _) (shOp _) = no λ ()
+decideShape (shOp _) (shExt _) = no λ ()
+decideShape (shOp _) (shConst _) = no λ ()
+decideShape (shOp a) (shOp b) with a ≟ b
+... | yes refl = yes refl
+... | no ne = no λ { refl → ne refl }
+
+-- The shape of an operation's output, looking through at most k producers: a Map and a
+-- Gather have the shape of their (index) input, a Generate its literal size.
+mutual
+  sourceShape :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {a : ATy'} →
+    ℕ → ValueSource l a → Shape n
+  sourceShape k (externalSource p) = shExt (ptrPos p)
+  sourceShape {l = l} k (operationSource ix _ _ _) = opShape l k ix
+
+  entryShape :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) → ℕ → Fin n →
+    (entry : Σ ctxt λ Δ → Σ ATy λ ty → Op Δ ty × AllIn Δ (AIn ty)) →
+    Sources l (proj₁ entry) → Shape n
+  entryShape l k ix (Δ , _ , Map _ , all∷ input all[]) srcs =
+    sourceShape k (sourceAt srcs input)
+  entryShape l k ix (Δ , _ , Generate (prim m) _ , all[]) srcs = shConst m
+  entryShape l k ix (Δ , _ , Generate (idx _ _) _ , all[]) srcs = shOp ix
+  entryShape l k ix (Δ , _ , Gather , all∷ indices (all∷ _ all[])) srcs =
+    sourceShape k (sourceAt srcs indices)
+
+  opShape :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) → ℕ → Fin n → Shape n
+  opShape l Data.Nat.zero ix = shOp ix
+  opShape l (Data.Nat.suc k) ix =
+    entryShape l k ix (lookupOpWithInputs l ix)
+      (DataflowGraph.operationContexts (dataflowGraph l) ix)
+
+-- The shape of the first operation of a cluster that is not fused away (a literal 0 if
+-- there is none).
+clusterShapeScan :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) (s : Solution l) →
+  Fin (Solution.m s) → Data.List.List (Fin n) → Shape n
+clusterShapeScan l s cl Data.List.[] = shConst 0
+clusterShapeScan {n = n} l s cl (ix Data.List.∷ rest)
+  with Solution.clusterOf s ix ≟ cl | Solution.fusedAway s ix
+... | yes _ | false = opShape l n ix
+... | _ | _ = clusterShapeScan l s cl rest
+
+clusterShape :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) (s : Solution l) →
+  Fin (Solution.m s) → Shape n
+clusterShape {n = n} l s cl = clusterShapeScan l s cl (allFin n)
+
+-- Every operation of a cluster whose array is not fused away has the shape of the cluster,
+-- so the arrays that are materialized as cluster outputs have equal lengths.
+ShapeConstraint :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} → (l : L Γ τ n) → Solution l → Set
+ShapeConstraint {n = n} l s =
+  (ix : Fin n) → Solution.fusedAway s ix ≡ false →
+  opShape l n ix ≡ clusterShape l s (Solution.clusterOf s ix)
+
+decideShapeAt :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) (s : Solution l) (ix : Fin n) →
+  Dec (Solution.fusedAway s ix ≡ false →
+       opShape l n ix ≡ clusterShape l s (Solution.clusterOf s ix))
+decideShapeAt {n = n} l s ix with Solution.fusedAway s ix
+... | true = yes (λ ())
+... | false with decideShape (opShape l n ix) (clusterShape l s (Solution.clusterOf s ix))
+...   | yes eq = yes (λ _ → eq)
+...   | no ne = no (λ f → ne (f refl))
+
+decideShapeConstraint :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) → Dec (ShapeConstraint l s)
+decideShapeConstraint {n = n} l s =
+  decideAllFin n
+    (λ ix → Solution.fusedAway s ix ≡ false →
+            opShape l n ix ≡ clusterShape l s (Solution.clusterOf s ix))
+    (decideShapeAt l s)
+
 -- Combined traversal constraints:
 --   0 <= d^o_i <= 1 + g * m_i
 --   operation-specific input/output traversal equations
@@ -202,7 +302,8 @@ TraversalConstraint {n = n} l s =
   ((ix : Fin n) → Solution.outputOrder s ix ≤ Data.Nat.suc (gatherCount l)) ×
   (((ix : Fin n) → manifestOutputOrder s ix) ×
    (((ix : Fin n) → operationTraversalAt l s ix) ×
-    ((ix : Fin n) → infusibleMaterialization s (operationInfusibleEdges l ix))))
+    (((ix : Fin n) → infusibleMaterialization s (operationInfusibleEdges l ix)) ×
+     ShapeConstraint l s)))
 
 -- All represented constraints:
 --   0 <= pi_i <= n
@@ -354,9 +455,11 @@ decideTraversalConstraint {n = n} l s =
       (decideAllFin n (manifestOutputOrder s) (decideManifestOutputOrder s))
       (decideAnd
         (decideAllFin n (operationTraversalAt l s) (decideOperationTraversalAt l s))
-        (decideAllFin n
-          (λ ix → infusibleMaterialization s (operationInfusibleEdges l ix))
-          (λ ix → decideInfusibleMaterialization s (operationInfusibleEdges l ix)))))
+        (decideAnd
+          (decideAllFin n
+            (λ ix → infusibleMaterialization s (operationInfusibleEdges l ix))
+            (λ ix → decideInfusibleMaterialization s (operationInfusibleEdges l ix)))
+          (decideShapeConstraint l s))))
 
 -- Decides all represented cluster and traversal constraints in Constraint.
 analyze : {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
