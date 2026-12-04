@@ -1,8 +1,14 @@
 module Fusion.Interpreters where
 
 open import Agda.Builtin.Sigma using (_,_)
-open import Data.Nat using (ℕ)
-open import Data.Star.Decoration using (_◅◅◅_)
+open import Data.Bool.Base using (if_then_else_)
+open import Data.Nat using (ℕ; zero; suc; _≡ᵇ_)
+open import Data.Product using (proj₁; proj₂)
+open import Data.Star.Decoration using (_◅◅◅_; ↦)
+open import Data.Star.Pointer using (done; step)
+open import Data.Vec.Base as V using (Vec; _∷_)
+open import Relation.Binary.PropositionalEquality using (refl)
+open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Data.Star.Environment using (lookup)
 open import Data.Star.List using (List)
 open import Data.Unit using (⊤; tt)
@@ -22,12 +28,12 @@ permute' (perm-trans p q) xs = permute' p (permute' q xs)
 
 ⟦_⟧ₑ : {a : ETy} {Γ : ctxt} → EOp Γ a → Environment Γ → fromETy a
 ⟦ prim x ⟧ₑ env = x
-⟦ idx xs i ⟧ₑ env = lookup ATy' env xs (⟦ i ⟧ₑ env)
+⟦ idx xs i ⟧ₑ env = proj₂ (lookup ATy' env xs) (⟦ i ⟧ₑ env)
 
 ⟦_⟧ₒ : {Γ : ctxt} {τ : ATy} → Op Γ τ → Environment Γ → fromATy τ
-⟦ Map f ⟧ₒ env = λ (xs , tt) → ⟦ f ⟧ₑ env  ∘ xs , tt
-⟦ Generate n f ⟧ₒ env = λ tt → ⟦ f ⟧ₑ env , tt
-⟦ Gather ⟧ₒ env = λ (is , (xs , tt)) → xs ∘ is , tt
+⟦ Map f ⟧ₒ env = λ ((n , xs) , tt) → (n , ⟦ f ⟧ₑ env ∘ xs) , tt
+⟦ Generate n f ⟧ₒ env = λ tt → (⟦ n ⟧ₑ env , ⟦ f ⟧ₑ env) , tt
+⟦ Gather ⟧ₒ env = λ ((m , is) , (xs , tt)) → (m , proj₂ xs ∘ is) , tt
 
 ⟦_⟧ₗ : {Γ : ctxt} {τ : List ATy'} {n : ℕ} → L Γ τ n → Environment Γ → fromATy'L τ
 ⟦ var x ⟧ₗ env = lookup ATy' env x , tt
@@ -76,3 +82,26 @@ permute' (perm-trans p q) xs = permute' p (permute' q xs)
 ⟦ unit ⟧ₖ _ = tt
 ⟦ select ixs ⟧ₖ env = idxAll env ixs
 ⟦ cluster {_} {τ} c ixs ⟧ₖ env = afun {τ} (⟦ c ⟧ₓ env) (idxAll env ixs)
+
+-- imperative interpreter
+updateEnv : {Γ : ctxt} {σ : ATy'} → Environment Γ → σ ∈ Γ → fromATy' σ → Environment Γ
+updateEnv (↦ _ ◅ rs) (done refl ◅ ε) v = ↦ v ◅ rs
+updateEnv (↦ r ◅ rs) (step _ ◅ ps) v = ↦ r ◅ updateEnv rs ps v
+
+⟦_⟧ᵢₑ : {Γ : ctxt} {n : ℕ} {a : ETy} → IExp Γ n a → Environment Γ → Vec ℕ n → fromETy a
+⟦ iprim x ⟧ᵢₑ env ix = x
+⟦ ivar i ⟧ᵢₑ env ix = V.lookup ix i
+⟦ read a i ⟧ᵢₑ env ix = proj₂ (lookup ATy' env a) (⟦ i ⟧ᵢₑ env ix)
+⟦ len a ⟧ᵢₑ env ix = proj₁ (lookup ATy' env a)
+⟦ iapp f x ⟧ᵢₑ env ix = ⟦ f ⟧ᵢₑ env ix (⟦ x ⟧ᵢₑ env ix)
+
+⟦_⟧ᵢ : {Γ Δ : ctxt} {n : ℕ} → I Γ Δ n → Environment Γ → Vec ℕ n → Environment Δ
+⟦ skip ⟧ᵢ env ix = env
+⟦ s ⨾ t ⟧ᵢ env ix = ⟦ t ⟧ᵢ (⟦ s ⟧ᵢ env ix) ix
+⟦ alloc l v ⟧ᵢ env ix = ↦ (⟦ l ⟧ᵢₑ env ix , λ _ → ⟦ v ⟧ᵢₑ env ix) ◅ env
+⟦ write a i v ⟧ᵢ env ix =
+  let (l , m) = lookup ATy' env a
+      k = ⟦ i ⟧ᵢₑ env ix
+      x = ⟦ v ⟧ᵢₑ env ix
+  in updateEnv env a (l , λ j → if j ≡ᵇ k then x else m j)
+⟦ for b s ⟧ᵢ env ix = loop 0 (⟦ b ⟧ᵢₑ env ix) (λ i e → ⟦ s ⟧ᵢ e (i ∷ ix)) env

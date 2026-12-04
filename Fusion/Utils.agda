@@ -5,7 +5,7 @@ import Data.List
 open import Data.Fin using (Fin; splitAt; zero; suc; _↑ˡ_; _↑ʳ_)
 open import Data.List using (allFin)
 open import Data.List.Properties using (map-tabulate)
-open import Data.Nat using (ℕ; _≤_; _≤?_)
+open import Data.Nat using (ℕ; zero; suc; _≤_; _≤?_)
 open import Data.Product using (_×_; _,_)
 open import Data.Star.Decoration using (_◅◅◅_)
 open import Data.Star.List using (List)
@@ -90,3 +90,7 @@ data Permutation {a : Level} {A : Set a} : List A → List A → Set a where
                Permutation xs ys →
                Permutation ys zs →
                Permutation xs zs
+
+loop : {S : Set} → ℕ → ℕ → (ℕ → S → S) → S → S
+loop i zero f s = s
+loop i (suc k) f s = loop (suc i) k f (f i s)

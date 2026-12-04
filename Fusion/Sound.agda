@@ -1,3 +1,4 @@
+{-# OPTIONS --allow-unsolved-metas #-}
 module Fusion.Sound where
 
 
@@ -28,6 +29,8 @@ open H using (_≅_)
 open import Fusion.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
+open import Fusion.CodeGeneration
+import Data.Vec.Base as V
 open import Fusion.Internal
 open import Fusion.Analyze
 open import Fusion.Optimize
@@ -1521,10 +1524,10 @@ renameEOpAtSound {l = l} s consumer env (idx member index)
         ⟦ renameEOpAt s consumer index sources order ⟧ₑ
           (clusterEnvironmentValue l env s
             (Solution.clusterOf s consumer))
-      originalArray = lookup ATy' localEnv member
+      originalArray = proj₂ (lookup ATy' localEnv member)
   in
   trans
-    (cong (λ array → array renamedIndex) arraySound)
+    (cong (λ array → proj₂ array renamedIndex) arraySound)
     (cong (λ indexValue → originalArray indexValue) indexSound)
 renameEOpAtSound {l = l} s consumer env (idx member index)
   sources (clusterMember , restOrder) localEnv localSound
@@ -1534,7 +1537,7 @@ renameEOpAtSound {l = l} s consumer env (idx member index)
           consumer producer clusterMember
           (subst (λ outputTypes → _ ∈ outputTypes)
             outputsMatch outputMember)
-      originalArray = lookup ATy' localEnv member
+      originalArray = proj₂ (lookup ATy' localEnv member)
       renamedIndex =
         ⟦ renameEOpAt s consumer index sources restOrder ⟧ₑ
           (clusterEnvironmentValue l env s
@@ -1563,7 +1566,7 @@ renameEOpAtSound {l = l} s consumer env (idx member index)
                   (localSound member)))))
   in
   trans
-    (cong (λ array → array renamedIndex) arraySound)
+    (cong (λ array → proj₂ array renamedIndex) arraySound)
     (cong (λ indexValue → originalArray indexValue)
       (renameEOpAtSound s consumer env index sources restOrder
         localEnv localSound))
@@ -1591,8 +1594,8 @@ renameOpAtSound :
     inputValues ≡
   afun {ty} (⟦ operation ⟧ₒ localEnv) inputValues
 renameOpAtSound s consumer env (Map function) sources order
-  localEnv localSound (xs , tt) =
-  cong (λ selected → (selected ∘ xs , tt))
+  localEnv localSound ((n , xs) , tt) =
+  cong (λ selected → ((n , selected ∘ xs) , tt))
     (renameEOpAtSound s consumer env function sources order
       localEnv localSound)
 renameOpAtSound {l = l} s consumer env
@@ -1602,7 +1605,9 @@ renameOpAtSound {l = l} s consumer env
     (scalarInfusibleEdges function sources consumer)
     order
 ... | sizeOrder , functionOrder =
-  cong (_, tt)
+  cong₂ (λ m f → ((m , f) , tt))
+    (renameEOpAtSound s consumer env size sources sizeOrder
+      localEnv localSound)
     (renameEOpAtSound s consumer env function sources functionOrder
       localEnv localSound)
 renameOpAtSound s consumer env Gather sources order
@@ -2414,3 +2419,9 @@ sound :
   ⟦ p ⟧ₗ ε ≡ ⟦ optimize p s corr ⟧ₖ ε
 sound p s corr =
   soundFromBuildSolution p s corr (deriveBuildSolution p s corr) ε
+
+codegenSound :
+  {Γ : ctxt} {τ : List ATy'} →
+  (k : K Γ τ) → (env : Environment Γ) →
+  ⟦ k ⟧ₖ env ≡ idxAll {τ} (⟦ proj₁ (proj₂ (codegen k)) ⟧ᵢ env V.[]) (proj₂ (proj₂ (codegen k)))
+codegenSound k env = {!!}

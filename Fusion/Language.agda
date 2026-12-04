@@ -1,7 +1,8 @@
 module Fusion.Language where
 
 open import Agda.Builtin.Sigma using (_,_)
-open import Data.Nat using (ℕ)
+open import Data.Fin using (Fin)
+open import Data.Nat using (ℕ; suc)
 open import Data.Product using (_×_)
 open import Data.Star.Decoration using (↦)
 open import Data.Star.Environment using (Ctxt; Env; lookup; _∋_)
@@ -27,7 +28,7 @@ fromETy : ETy → Set
 fromETy int = ℕ
 fromETy (x ⇒ y) = fromETy x → fromETy y
 fromATy' : ATy' → Set
-fromATy' (arr e) = ℕ → fromETy e -- pull array
+fromATy' (arr e) = ℕ × (ℕ → fromETy e) -- length-tagged pull array
 fromATy'L : List ATy' → Set
 fromATy'L ε = ⊤
 fromATy'L (x ◅ xs) = fromATy' x × fromATy'L xs
@@ -139,3 +140,22 @@ data K : ctxt → List ATy' → Set where
   unit : {Γ : ctxt} → K Γ []
   select : {Γ : ctxt} {τ : List ATy'} → AllIn Γ τ → K Γ τ
   cluster : {Γ : ctxt} {τ : ATy} → Cluster Γ τ → AllIn Γ (AIn τ) → K Γ (AOut τ)
+
+-- imperative language: mutable arrays, loops, reads and writes
+-- mutable arrays are length-tagged memory (index ↦ cell), updated in place by write
+
+-- expressions; n is the number of enclosing loop indices in scope
+data IExp : ctxt → ℕ → ETy → Set where
+  iprim : {Γ : ctxt} {n : ℕ} {a : ETy} → fromETy a → IExp Γ n a
+  ivar  : {Γ : ctxt} {n : ℕ} → Fin n → IExp Γ n int -- iteration variable
+  read  : {Γ : ctxt} {n : ℕ} {a : ETy} → arr a ∈ Γ → IExp Γ n int → IExp Γ n a
+  len   : {Γ : ctxt} {n : ℕ} {a : ETy} → arr a ∈ Γ → IExp Γ n int
+  iapp  : {Γ : ctxt} {n : ℕ} {a b : ETy} → IExp Γ n (a ⇒ b) → IExp Γ n a → IExp Γ n b
+
+-- statements: I Γ Δ n runs in context Γ and leaves the environment in context Δ
+data I : ctxt → ctxt → ℕ → Set where
+  skip  : {Γ : ctxt} {n : ℕ} → I Γ Γ n
+  _⨾_   : {Γ Δ Θ : ctxt} {n : ℕ} → I Γ Δ n → I Δ Θ n → I Γ Θ n
+  write : {Γ : ctxt} {n : ℕ} {a : ETy} → arr a ∈ Γ → IExp Γ n int → IExp Γ n a → I Γ Γ n
+  for   : {Γ : ctxt} {n : ℕ} → IExp Γ n int → I Γ Γ (suc n) → I Γ Γ n -- runs the body for i = 0 .. bound-1. Loop bodies can't allocate.
+  alloc : {Γ : ctxt} {n : ℕ} {a : ETy} → IExp Γ n int → IExp Γ n a → I Γ (arr a ◅ Γ) n -- new array of given length, filled with a value, prepended to the context
