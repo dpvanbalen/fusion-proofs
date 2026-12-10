@@ -314,11 +314,15 @@ withIdx (ivar l) k = k idRen l
 withIdx e k = bind e (k thereRen here)
 
 -- reads the source at an index local, unless that read was already bound
+-- the lookup result is an argument, so that proofs can case-split on it
+gatherReadOn : {Γ Δ : ctxt} {Σ : Scope} {a : ETy} → Wk Γ Δ → Inl Γ a → Memo Σ a → Local Σ int → Maybe (Local Σ a) →
+  ({Σ' : Scope} → Ren Σ Σ' → Local Σ' a → Memo Σ' a → I Δ Δ Σ') → I Δ Δ Σ
+gatherReadOn w ix m l (just v) k = k idRen v m
+gatherReadOn w ix m l nothing k = bind (ix w (ivar l)) (k thereRen here (known (there l) here (renMemo thereRen m)))
+
 gatherRead : {Γ Δ : ctxt} {Σ : Scope} {a : ETy} → Wk Γ Δ → Inl Γ a → Memo Σ a → Local Σ int →
   ({Σ' : Scope} → Ren Σ Σ' → Local Σ' a → Memo Σ' a → I Δ Δ Σ') → I Δ Δ Σ
-gatherRead w ix m l k with lookupMemo l m
-... | just v = k idRen v m
-... | nothing = bind (ix w (ivar l)) (k thereRen here (known (there l) here (renMemo thereRen m)))
+gatherRead w ix m l k = gatherReadOn w ix m l (lookupMemo l m) k
 
 -- the bound element is only valid at the loop index, which every consumer passes
 --
@@ -369,17 +373,19 @@ cg {_} {Δ} ρ (var p) = Δ , skip , all∷ (ρ p) all[] , (λ p → p)
 cg {_} {Δ} _ unit = Δ , skip , all[] , (λ p → p)
 cg {_} {Δ} ρ (select ixs) = Δ , skip , mapAllIn ρ ixs , (λ p → p)
 cg {Γ} {Δ} ρ (cluster {_} {τ} c ixs) =
-  let (Δ' , st , outs , ψ) = allocAll (AOut τ) ρ (symCluster c (symAllIn ixs))
-  in Δ' , (st ⨾ loopOver outs (symCluster c (symAllIn ixs)) (λ p → ψ (ρ p))
+  let al = allocAll (AOut τ) ρ (symCluster c (symAllIn ixs))
+      outs = proj₁ (proj₂ (proj₂ al))
+      ψ = proj₂ (proj₂ (proj₂ al))
+  in proj₁ al , (proj₁ (proj₂ al) ⨾ loopOver outs (symCluster c (symAllIn ixs)) (λ p → ψ (ρ p))
                  (genCl (λ p → ψ (ρ p)) here c (symAllIn ixs) (allDm (AOut τ)) (λ _ j' _ os → writeAll outs j' os (λ p → ψ (ρ p))))) , outs , ψ
 cg {Γ} {Δ} ρ (alet bnd scp) =
-  let (Δ1 , s1 , outs1 , ψ1) = cg ρ bnd
-      (Δ2 , s2 , outs2 , ψ2) = cg (splitWk outs1 (λ p → ψ1 (ρ p))) scp
-  in Δ2 , (s1 ⨾ s2) , outs2 , (λ p → ψ2 (ψ1 p))
+  let s1 = cg ρ bnd
+      s2 = cg (splitWk (proj₁ (proj₂ (proj₂ s1))) (λ p → proj₂ (proj₂ (proj₂ s1)) (ρ p))) scp
+  in proj₁ s2 , (proj₁ (proj₂ s1) ⨾ proj₁ (proj₂ s2)) , proj₁ (proj₂ (proj₂ s2)) , (λ p → proj₂ (proj₂ (proj₂ s2)) (proj₂ (proj₂ (proj₂ s1)) p))
 
 -- translates fused K programs to imperative I statements; the result is the
 -- final context, a statement running from Γ to it, and the entries holding τ
 codegen : {Γ : ctxt} {τ : List ATy'} →
   K Γ τ →
   Σ ctxt λ Δ → I Γ Δ ∅ × AllIn Δ τ
-codegen {Γ} k = let (Δ , st , outs , _) = cg {Γ} {Γ} (λ p → p) k in Δ , st , outs
+codegen {Γ} k = let r = cg {Γ} {Γ} (λ p → p) k in proj₁ r , proj₁ (proj₂ r) , proj₁ (proj₂ (proj₂ r))
