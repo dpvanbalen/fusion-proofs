@@ -1,4 +1,4 @@
-module Fusion.CodeGeneration where
+module Fusion.Internal.CodeGeneration where
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Bool using (Bool; true; false; _∨_; _∧_)
@@ -10,7 +10,7 @@ open import Data.Unit using (⊤; tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (refl)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Interpreters using (dflt)
 -- Weakening of context membership: a pointer into Γ is carried into Δ.

@@ -1,8 +1,10 @@
-module Fusion.Utils where
+module Fusion.Internal.Utils where
 
 import Data.List
 
+open import Data.Empty using (⊥; ⊥-elim)
 open import Data.Fin using (Fin; splitAt; zero; suc; _↑ˡ_; _↑ʳ_)
+open import Data.Maybe using (Maybe; just; nothing)
 open import Data.List using (allFin)
 open import Data.List.Properties using (map-tabulate)
 open import Data.Nat using (ℕ; zero; suc; _≤_; _≤?_)
@@ -16,6 +18,15 @@ open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl; sym)
 open import Relation.Nullary.Decidable using (Dec; yes; no)
 
 
+
+-- unpacking a Maybe with a proof that it is not nothing
+unJust : {A : Set} (m : Maybe A) → (m ≡ nothing → ⊥) → A
+unJust (just a) _ = a
+unJust nothing h = ⊥-elim (h refl)
+
+justUnJust : {A : Set} (m : Maybe A) (h : m ≡ nothing → ⊥) → m ≡ just (unJust m h)
+justUnJust (just a) _ = refl
+justUnJust nothing h = ⊥-elim (h refl)
 
 listToStar : 
   ∀ {a} {A : Set a} {B : Set} {i : A} →

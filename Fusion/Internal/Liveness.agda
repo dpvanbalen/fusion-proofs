@@ -1,4 +1,4 @@
-module Fusion.Liveness where
+module Fusion.Internal.Liveness where
 
 import Data.List
 import Data.Fin
@@ -14,7 +14,7 @@ open import Data.Star.Pointer using (done; step)
 open import Relation.Binary.PropositionalEquality using (refl)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Analyze using (Solution)
 -- deleting one entry of a list

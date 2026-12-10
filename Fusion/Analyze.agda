@@ -18,10 +18,10 @@ open import Data.Unit using (⊤; tt)
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl; sym; trans; cong; subst)
 open import Relation.Nullary.Decidable using (Dec; yes; no)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Internal using (lookupOp; lookupOpWithInputs)
-open import Fusion.Dataflow public
+open import Fusion.Internal.Dataflow public
 
 -- ILP constraints represented in this module.
 -- Variable encoding:
@@ -81,7 +81,7 @@ gatherLabel {n = n} l ix =
 -- index input use the output order, while Gather's source uses its label.
 -- A Gather's output order cannot equal that Gather's own unique label.
 -- The checked edges are DataflowGraph.operationFusibleEdges and
--- operationInfusibleEdges, computed per consumer in Fusion.Dataflow. Fusible
+-- operationInfusibleEdges, computed per consumer in Fusion.Internal.Dataflow. Fusible
 -- edges come from strengthened operation-produced array inputs; infusible edges
 -- come from operation-produced arrays indexed in scalar expressions. External
 -- inputs create no edges.

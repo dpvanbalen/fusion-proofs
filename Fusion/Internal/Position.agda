@@ -14,12 +14,12 @@ open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _�
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong)
 open import Relation.Nullary.Decidable using (yes; no)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Internal using (lookupOp)
 open import Fusion.Analyze
-open import Fusion.Optimize
-open import Fusion.Liveness
+open import Fusion.Internal.Optimize
+open import Fusion.Internal.Liveness
 open import Fusion.Internal.Total
 
 -- every operation has exactly one output

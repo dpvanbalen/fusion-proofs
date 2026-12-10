@@ -16,10 +16,10 @@ open import Data.Unit using (tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; cong₂)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Liveness
+open import Fusion.Internal.Liveness
 
 -- helpers on Maybe
 bindJust : {A B : Set} (m : Maybe A) (k : A → Maybe B) {y : B} →

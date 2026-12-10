@@ -16,10 +16,10 @@ open import Data.Unit using (⊤; tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl; sym; trans; cong; cong₂; subst)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.CodeGeneration
+open import Fusion.Internal.CodeGeneration
 
 -- Arrays are equal within their range: every read is guarded, so elements outside
 -- the length are unobservable (K computes some there, I only has the default).

@@ -3,7 +3,7 @@ module Fusion.Interpreters where
 open import Agda.Builtin.Sigma using (_,_)
 open import Data.Bool.Base using (if_then_else_)
 open import Data.Nat using (ℕ; zero; suc; _≡ᵇ_; _<ᵇ_)
-open import Data.Product using (proj₁; proj₂; _×_)
+open import Data.Product using (Σ; proj₁; proj₂; _×_)
 open import Data.Star.Decoration using (_◅◅◅_; ↦)
 open import Data.Star.Pointer using (done; step)
 open import Relation.Binary.PropositionalEquality using (refl)
@@ -13,7 +13,7 @@ open import Data.Star.List using (List)
 open import Data.Unit using (⊤; tt)
 open import Function.Base using (_∘_)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 
 permute' : {xs ys : List ATy'} →
@@ -118,3 +118,8 @@ lookupLocal (there x) (ls ,ᵥ _) = lookupLocal x ls
     , λ j → if j ≡ᵇ ⟦ i ⟧ᵢₑ env ls then ⟦ v ⟧ᵢₑ env ls else proj₂ (lookup ATy' env a) j)
 ⟦ for b s ⟧ᵢ env ls = loop 0 (⟦ b ⟧ᵢₑ env ls) (λ i e → ⟦ s ⟧ᵢ e (ls ,ᵥ i)) env
 ⟦ bind e s ⟧ᵢ env ls = ⟦ s ⟧ᵢ env (ls ,ᵥ ⟦ e ⟧ᵢₑ env ls)
+
+-- Runs an instruction from the empty scope and reads out the result arrays.
+codegenOutput : {Γ : ctxt} {τ : List ATy'} →
+  Σ ctxt (λ Δ → I Γ Δ ∅ × AllIn Δ τ) → Environment Γ → fromATy'L τ
+codegenOutput (Δ , i , ai) env = idxAll (⟦ i ⟧ᵢ env ∅ᵥ) ai

@@ -13,18 +13,18 @@ open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _�
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; cong₂; subst)
 import Data.List.Properties as LP
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Internal using (lookupOp; Weakening; wno; wid; wnos; weakenIdx)
 open import Fusion.Analyze
-open import Fusion.Optimize
-open import Fusion.Liveness
+open import Fusion.Internal.Optimize
+open import Fusion.Internal.Liveness
 open import Fusion.Internal.Total
 open import Fusion.Internal.Position
 open import Fusion.Internal.Safety
 open import Fusion.Internal.PruneSound using (PassSucceeds; prunedProgram; fullPipelineSound)
 open import Fusion.Internal.CodegenSound using (GatherK; EqL)
-open import Fusion.CodeGeneration using (codegen)
+open import Fusion.Internal.CodeGeneration using (codegen)
 open import Fusion.Interpreters
 
 -- the flags of the environment at every step of a schedule

@@ -17,15 +17,15 @@ open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _�
 open import Relation.Nullary.Decidable using (yes; no)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; subst)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
 open import Fusion.Internal using (lookupOp; lookupOpWithInputs)
 open import Fusion.Analyze
-open import Fusion.Optimize
+open import Fusion.Internal.Optimize
 open import Fusion.Internal.Sound
 open import Fusion.Internal.CodegenSound using (AllLen; Uniform; UnifK; GatherK; EqL; afunEq)
-open import Fusion.CodeGeneration using (codegen)
+open import Fusion.Internal.CodeGeneration using (codegen)
 
 -- the length of the first array of a list of values
 firstLen : {τs : List ATy'} → fromATy'L τs → ℕ

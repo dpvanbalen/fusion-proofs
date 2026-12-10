@@ -1,4 +1,4 @@
-module Fusion.Dataflow where
+module Fusion.Internal.Dataflow where
 
 import Relation.Binary.HeterogeneousEquality as H
 
@@ -19,7 +19,7 @@ open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _�
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl; subst; sym; trans)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Internal
 open import Fusion.Interpreters

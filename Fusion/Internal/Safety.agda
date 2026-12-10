@@ -17,12 +17,12 @@ import Data.Nat.Properties as NatP
 import Data.List.Properties as LP
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; subst)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Internal
 open import Fusion.Analyze
-open import Fusion.Optimize
-open import Fusion.Liveness
+open import Fusion.Internal.Optimize
+open import Fusion.Internal.Liveness
 open import Fusion.Internal.Total
 open import Fusion.Internal.Position
 

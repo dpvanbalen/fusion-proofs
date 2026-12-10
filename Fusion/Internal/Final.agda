@@ -1,4 +1,4 @@
-module Fusion.Final where
+module Fusion.Internal.Final where
 
 import Data.List
 open import Data.Star.List using (List)
@@ -8,17 +8,17 @@ open import Data.Product using (proj₁; proj₂)
 
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Dataflow using (DataflowGraph; dataflowGraph)
+open import Fusion.Internal.Dataflow using (DataflowGraph; dataflowGraph)
 open import Fusion.Analyze
-open import Fusion.Optimize
-open import Fusion.Liveness
+open import Fusion.Internal.Optimize
+open import Fusion.Internal.Liveness
 open import Fusion.Internal.CodegenSound using (GatherK; EqL)
-open import Fusion.CodeGeneration using (codegen)
+open import Fusion.Internal.CodeGeneration using (codegen)
 open import Fusion.Internal.PruneSound using (prunedProgram)
 open import Fusion.Internal.SafeSched
 open import Fusion.Internal.Consumed
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 
 -- The whole pipeline is sound for a checked solution: the fused program, with its fused-away
 -- arrays dropped (the pass cannot fail), is turned into imperative code that computes the

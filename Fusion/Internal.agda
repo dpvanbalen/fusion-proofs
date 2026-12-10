@@ -11,7 +11,7 @@ open import Function.Base using (_∘_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 
 data Weakening : ctxt → ctxt → Set where

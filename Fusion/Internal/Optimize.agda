@@ -1,4 +1,4 @@
-module Fusion.Optimize where
+module Fusion.Internal.Optimize where
 
 import Data.Nat.Properties as NatP
 
@@ -18,7 +18,7 @@ open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (concat;
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; cong; cong₂; refl; subst; sym; trans)
 open import Relation.Nullary.Decidable using (Dec; no; yes)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Internal
 open import Fusion.Analyze

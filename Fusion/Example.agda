@@ -11,13 +11,13 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 open import Data.Maybe using (just)
 open import Relation.Nullary.Decidable using (toWitness)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Internal
 open import Fusion.Analyze
-open import Fusion.Optimize
-open import Fusion.CodeGeneration
-open import Fusion.Liveness using (dropFusedAway)
+open import Fusion.Internal.Optimize
+open import Fusion.Internal.CodeGeneration
+open import Fusion.Internal.Liveness using (dropFusedAway)
 -- examples
 -----------
 

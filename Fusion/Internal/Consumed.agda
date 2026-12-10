@@ -15,20 +15,20 @@ open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _�
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl; sym; trans; cong; cong₂; subst)
 open import Relation.Nullary.Decidable using (yes; no)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Internal using (lookupOp; lookupOpWithInputs; Weakening; wno; wid; weakenIdx; weakenAllIn; StrongOpWithInputs)
 open import Fusion.Internal.Sound using (weakenIdxAppendLeft; weakenIdxAppendRight)
 open import Fusion.Analyze
-open import Fusion.Optimize
-open import Fusion.Liveness
+open import Fusion.Internal.Optimize
+open import Fusion.Internal.Liveness
 open import Fusion.Internal.Total
 open import Fusion.Internal.Position
 open import Fusion.Internal.Safety using (depthPos; leftDepthLt; notBefore)
 import Data.List.Properties as LP
 import Data.Nat.Properties
 import Data.Nat.Properties as NatP
-open import Fusion.Dataflow using (SourcesBefore; sourcesBefore[]; sourcesBefore∷; sourceBeforeAt; operationBefore; FinBefore; beforeSuc)
+open import Fusion.Internal.Dataflow using (SourcesBefore; sourcesBefore[]; sourcesBefore∷; sourceBeforeAt; operationBefore; FinBefore; beforeSuc)
 
 -- lists without duplicates
 data ND {n : ℕ} : Data.List.List (Fin n) → Set where

@@ -25,15 +25,15 @@ open import Relation.Nullary.Decidable using (Dec; yes; no)
 import Relation.Binary.HeterogeneousEquality as H
 open H using (_≅_)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.CodeGeneration
+open import Fusion.Internal.CodeGeneration
 open import Fusion.Internal.CodegenSound using (WF; EqL; cgSound; envRefl)
 import Data.Vec.Base as V
 open import Fusion.Internal
 open import Fusion.Analyze
-open import Fusion.Optimize
+open import Fusion.Internal.Optimize
 
 originValueSourceSound :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ}

@@ -10,7 +10,7 @@ open import Data.Star.List using (List; []; _∷_)
 open import Data.Unit using (⊤; tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 
 data ETy : Set where
   int : ETy
