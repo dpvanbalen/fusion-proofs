@@ -1717,14 +1717,6 @@ deriveOperationEnvironment l s (_ , (_ , (scalarOrders , _))) ix =
     (DataflowGraph.operationContexts (dataflowGraph l) ix)
     (scalarOrders ix)
 
-selectSources :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {Δ inputs : ctxt} →
-  AllIn Δ inputs → Sources l Δ → Sources l inputs
-selectSources all[] sources = sources[]
-selectSources (all∷ member rest) sources =
-  sources∷ (sourceAt sources member) (selectSources rest sources)
-
 data InputSourceLocation
      {Γ : ctxt} {τ : List ATy'} {n : ℕ}
      (l : L Γ τ n) (s : Solution l)
@@ -2513,7 +2505,7 @@ constraintOperationTraversals :
   {s : Solution l} →
   Constraint l s → (ix : Fin n) → operationTraversalAt l s ix
 constraintOperationTraversals
-  (_ , (_ , (_ , (_ , (_ , (traversals , _)))))) =
+  (_ , (_ , (_ , ((_ , (_ , (traversals , _))) , _)))) =
   traversals
 
 sourcesBeforeTransport :

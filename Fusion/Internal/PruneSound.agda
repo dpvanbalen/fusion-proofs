@@ -1,4 +1,4 @@
-module Fusion.PruneSound where
+module Fusion.Internal.PruneSound where
 
 import Data.List
 open import Agda.Builtin.Sigma using (Σ; _,_)
@@ -18,14 +18,14 @@ open import Fusion.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
 open import Fusion.Liveness
-open import Fusion.LivenessSound
-open import Fusion.CodegenSound using (AllLen; Uniform; UnifK; GatherK; EqL; afunEq)
+open import Fusion.Internal.LivenessSound
+open import Fusion.Internal.CodegenSound using (AllLen; Uniform; UnifK; GatherK; EqL; afunEq)
 open import Fusion.CodeGeneration using (codegen)
 open import Fusion.Internal using (lookupOp)
 open import Fusion.Analyze
 open import Fusion.Optimize
-open import Fusion.Sound
-open import Fusion.ShapeSound
+open import Fusion.Internal.Sound
+open import Fusion.Internal.ShapeSound
 open import Data.Fin using (Fin)
 open import Relation.Nullary.Decidable using (yes; no)
 import Data.List.Properties as LP
@@ -365,3 +365,22 @@ prunedPipelineSound {n = n} p s corr k' eq gather =
               ε (optimize p s corr) k' eq)
            (sym (sound p s corr)))
     (codegenSound k' ε (prunedUnif p s corr k' eq , gather))
+
+-- The pass succeeds: a decidable condition on the solution (it can be checked by computing
+-- the pass). Later it should be replaced by structural conditions on the solution.
+PassSucceeds : {τ : List ATy'} {n : ℕ} (p : L ε τ n) (s : Solution p) → Constraint p s → Set
+PassSucceeds {τ = τ} p s corr = Σ (K ε τ) (λ k' → dropFusedAway p s (optimize p s corr) ≡ just k')
+
+-- the pruned program that the checked solution yields
+prunedProgram : {τ : List ATy'} {n : ℕ} (p : L ε τ n) (s : Solution p) (corr : Constraint p s) →
+  PassSucceeds p s corr → K ε τ
+prunedProgram p s corr ok = proj₁ ok
+
+-- the final theorem for a solution whose pass succeeds: no further hypothesis on lengths
+fullPipelineSound : {τ : List ATy'} {n : ℕ}
+  (p : L ε τ n) (s : Solution p) (corr : Constraint p s) (ok : PassSucceeds p s corr) →
+  GatherK (prunedProgram p s corr ok) ε →
+  EqL τ (⟦ p ⟧ₗ ε)
+    (idxAll {τ} (⟦ proj₁ (proj₂ (codegen (prunedProgram p s corr ok))) ⟧ᵢ ε ∅ᵥ)
+                (proj₂ (proj₂ (codegen (prunedProgram p s corr ok)))))
+fullPipelineSound p s corr (k' , eq) gather = prunedPipelineSound p s corr k' eq gather

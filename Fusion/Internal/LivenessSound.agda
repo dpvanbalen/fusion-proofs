@@ -1,4 +1,4 @@
-module Fusion.LivenessSound where
+module Fusion.Internal.LivenessSound where
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Empty using (⊥; ⊥-elim)

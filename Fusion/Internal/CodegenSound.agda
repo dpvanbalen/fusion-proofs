@@ -1,4 +1,4 @@
-module Fusion.CodegenSound where
+module Fusion.Internal.CodegenSound where
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Bool using (true; false)

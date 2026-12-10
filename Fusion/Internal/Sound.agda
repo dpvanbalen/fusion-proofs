@@ -1,4 +1,4 @@
-module Fusion.Sound where
+module Fusion.Internal.Sound where
 
 
 import Data.Fin
@@ -29,7 +29,7 @@ open import Fusion.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
 open import Fusion.CodeGeneration
-open import Fusion.CodegenSound using (WF; EqL; cgSound; envRefl)
+open import Fusion.Internal.CodegenSound using (WF; EqL; cgSound; envRefl)
 import Data.Vec.Base as V
 open import Fusion.Internal
 open import Fusion.Analyze
@@ -2423,7 +2423,7 @@ sound p s corr =
 -- codegen preserves semantics: within their ranges, the arrays of the generated imperative
 -- program equal those of the K program, for well-formed programs (WF: equal output lengths
 -- within a cluster, gathers read within range). For optimized programs the lengths follow
--- from the shape constraint, see codegenOptimizeSound in Fusion.ShapeSound.
+-- from the shape constraint, see codegenOptimizeSound in Fusion.Internal.ShapeSound.
 codegenSound :
   {Γ : ctxt} {τ : List ATy'} →
   (k : K Γ τ) → (env : Environment Γ) → WF k env →

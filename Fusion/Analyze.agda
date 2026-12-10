@@ -4,15 +4,18 @@ import Data.List
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Bool using (Bool; false; true)
+open import Data.Empty using (⊥; ⊥-elim)
 open import Data.Fin using (Fin; inject₁; zero; suc; toℕ; _≟_)
 open import Data.List using (allFin)
+open import Data.Maybe using (Maybe; just; nothing)
 open import Data.Nat using (ℕ; _≤_; _≤?_)
 open import Data.Product using (_×_; proj₁; proj₂)
+open import Data.Sum using (_⊎_; inj₁; inj₂)
 open import Data.Star.List using (List)
 open import Data.Star.Pointer using (done; step)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Data.Unit using (⊤; tt)
-open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl)
+open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl; sym; trans; cong; subst)
 open import Relation.Nullary.Decidable using (Dec; yes; no)
 
 open import Fusion.Utils
@@ -305,9 +308,68 @@ TraversalConstraint {n = n} l s =
     (((ix : Fin n) → infusibleMaterialization s (operationInfusibleEdges l ix)) ×
      ShapeConstraint l s)))
 
+selectSources :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
+  {Δ inputs : ctxt} →
+  AllIn Δ inputs → Sources l Δ → Sources l inputs
+selectSources all[] sources = sources[]
+selectSources (all∷ member rest) sources =
+  sources∷ (sourceAt sources member) (selectSources rest sources)
+
+srcsOf : {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) (jx : Fin n) →
+  Sources l (AIn (proj₁ (proj₂ (lookupOpWithInputs l jx))))
+srcsOf l jx =
+  selectSources (proj₂ (proj₂ (proj₂ (lookupOpWithInputs l jx))))
+                (DataflowGraph.operationContexts (dataflowGraph l) jx)
+
+-- the source list mentions the output of an operation
+AnySrc : {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {Δ : ctxt} → Fin n → Sources l Δ → Set
+AnySrc ix sources[] = ⊥
+AnySrc {l = l} ix (sources∷ {a} src rest) =
+  (Σ (List ATy') λ outs → Σ (a ∈ outs) λ m →
+     Σ (outs ≡ AOut (proj₁ (proj₂ (lookupOp l ix)))) λ om → src ≡ operationSource ix outs m om)
+  ⊎ AnySrc ix rest
+
+-- Every fused-away operation has a consumer in its own cluster that reads it.
+ConsC : {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) → Solution l → Set
+ConsC {n = n} l s =
+  (ix : Fin n) → Solution.fusedAway s ix ≡ true →
+  Σ (Fin n) λ jx → Solution.clusterOf s jx ≡ Solution.clusterOf s ix × AnySrc ix (srcsOf l jx)
+
+-- the producer of a source, if it is an operation output
+srcProducer : {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {a : ATy'} →
+  ValueSource l a → Maybe (Fin n)
+srcProducer (externalSource _) = nothing
+srcProducer (operationSource ix _ _ _) = just ix
+
+justFin-injective : {n : ℕ} {p q : Fin n} → just p ≡ just q → p ≡ q
+justFin-injective refl = refl
+
+nothing≢just : {n : ℕ} {x : Fin n} → nothing ≡ just x → ⊥
+nothing≢just ()
+
+true≢false : true ≡ false → ⊥
+true≢false ()
+
+false≢true : false ≡ true → ⊥
+false≢true ()
+
+-- the sources of the results of the program are not fused away
+ResOne : {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {a : ATy'} →
+  Solution l → ValueSource l a → Set
+ResOne {n = n} {l = l} {a = a} s src =
+  (producer : Fin n) (outs : List ATy') (m : a ∈ outs)
+  (om : outs ≡ AOut (proj₁ (proj₂ (lookupOp l producer)))) →
+  src ≡ operationSource producer outs m om → Solution.fusedAway s producer ≡ false
+
+ResOK : {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {Δ : ctxt} →
+  Solution l → Sources l Δ → Set
+ResOK s sources[] = ⊤
+ResOK s (sources∷ src rest) = ResOne s src × ResOK s rest
+
 -- All represented constraints:
 --   0 <= pi_i <= n
---   FusibleOrder, InfusibleOrder, and TraversalConstraint.
+--   FusibleOrder, InfusibleOrder, TraversalConstraint, ConsC, and ResOK.
 Constraint : {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
              (l : L Γ τ n) → Solution l → Set
 Constraint {n = n} l s =
@@ -316,7 +378,17 @@ Constraint {n = n} l s =
       FusibleOrder s
         (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix)) ×
    (((ix : Fin n) → InfusibleOrder s (operationInfusibleEdges l ix)) ×
-    TraversalConstraint l s))
+    (TraversalConstraint l s ×
+     (ConsC l s × ResOK s (DataflowGraph.resultSources (dataflowGraph l))))))
+
+-- The consumption and result conditions, as components of Constraint
+constraintConsC : {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {s : Solution l} →
+  Constraint l s → ConsC l s
+constraintConsC (_ , (_ , (_ , (_ , (cc , _))))) = cc
+
+constraintResOK : {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {s : Solution l} →
+  Constraint l s → ResOK s (DataflowGraph.resultSources (dataflowGraph l))
+constraintResOK (_ , (_ , (_ , (_ , (_ , res))))) = res
 
 -- Decides membership used to encode pi_i < pi_j via prior clusters.
 decideFinInList :
@@ -461,6 +533,87 @@ decideTraversalConstraint {n = n} l s =
             (λ ix → decideInfusibleMaterialization s (operationInfusibleEdges l ix)))
           (decideShapeConstraint l s))))
 
+-- Decides that a source list mentions the output of an operation.
+decideAnySrc :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {Δ : ctxt} →
+  (ix : Fin n) → (srcs : Sources l Δ) → Dec (AnySrc ix srcs)
+decideAnySrc ix sources[] = no λ ()
+decideAnySrc ix (sources∷ (externalSource _) rest)
+  with decideAnySrc ix rest
+... | yes r = yes (inj₂ r)
+... | no ¬r = no λ where
+  (inj₁ (_ , _ , _ , e)) → nothing≢just (cong srcProducer e)
+  (inj₂ r) → ¬r r
+decideAnySrc ix (sources∷ (operationSource p outs m om) rest)
+  with p ≟ ix
+... | yes refl = yes (inj₁ (outs , m , om , refl))
+... | no p≢ix
+  with decideAnySrc ix rest
+... | yes r = yes (inj₂ r)
+... | no ¬r = no λ where
+  (inj₁ (_ , _ , _ , e)) → p≢ix (justFin-injective (cong srcProducer e))
+  (inj₂ r) → ¬r r
+
+-- Decides ResOne for a single source.
+decideResOne :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {a : ATy'} →
+  (s : Solution l) → (src : ValueSource l a) → Dec (ResOne s src)
+decideResOne s (externalSource _) =
+  yes λ producer _ _ _ e → ⊥-elim (nothing≢just (cong srcProducer e))
+decideResOne s (operationSource p outs m om) with Solution.fusedAway s p in eq
+... | false =
+  yes λ q _ _ _ e →
+    subst (λ x → Solution.fusedAway s x ≡ false)
+          (justFin-injective (cong srcProducer e)) eq
+... | true =
+  no λ r → true≢false (trans (sym eq) (r p outs m om refl))
+
+-- Decides ResOK for a source list.
+decideResOK :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {Δ : ctxt} →
+  (s : Solution l) → (srcs : Sources l Δ) → Dec (ResOK s srcs)
+decideResOK s sources[] = yes tt
+decideResOK s (sources∷ src rest) =
+  decideAnd (decideResOne s src) (decideResOK s rest)
+
+decideExistsFin :
+  (n : ℕ) → (P : Fin n → Set) → ((ix : Fin n) → Dec (P ix)) →
+  Dec (Σ (Fin n) P)
+decideExistsFin Data.Nat.zero P decide = no λ { (() , _) }
+decideExistsFin (Data.Nat.suc n) P decide with decide zero
+... | yes p = yes (zero , p)
+... | no ¬p
+  with decideExistsFin n (λ ix → P (suc ix)) (λ ix → decide (suc ix))
+... | yes (ix , p) = yes (suc ix , p)
+... | no ¬ps = no λ where
+  (zero , p) → ¬p p
+  (suc ix , p) → ¬ps (ix , p)
+
+-- Decides the ConsC implication for a single fused-away operation.
+decideConsCAt :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) → (ix : Fin n) →
+  Dec (Solution.fusedAway s ix ≡ true →
+       Σ (Fin n) λ jx → Solution.clusterOf s jx ≡ Solution.clusterOf s ix × AnySrc ix (srcsOf l jx))
+decideConsCAt {n = n} l s ix with Solution.fusedAway s ix in eq
+... | false = yes λ h → ⊥-elim (false≢true h)
+... | true
+  with decideExistsFin n
+         (λ jx → Solution.clusterOf s jx ≡ Solution.clusterOf s ix × AnySrc ix (srcsOf l jx))
+         (λ jx → decideAnd (Solution.clusterOf s jx ≟ Solution.clusterOf s ix)
+                           (decideAnySrc ix (srcsOf l jx)))
+... | yes w = yes (λ _ → w)
+... | no ¬w = no λ h → ¬w (h refl)
+
+decideConsC :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+  (l : L Γ τ n) → (s : Solution l) → Dec (ConsC l s)
+decideConsC {n = n} l s =
+  decideAllFin n
+    (λ ix → Solution.fusedAway s ix ≡ true →
+            Σ (Fin n) λ jx → Solution.clusterOf s jx ≡ Solution.clusterOf s ix × AnySrc ix (srcsOf l jx))
+    (decideConsCAt l s)
+
 -- Decides all represented cluster and traversal constraints in Constraint.
 analyze : {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
           (l : L Γ τ n) → (s : Solution l) → Dec (Constraint l s)
@@ -479,5 +632,9 @@ analyze {n = n} l s =
         (decideAllFin n
           (λ ix → InfusibleOrder s (operationInfusibleEdges l ix))
           (λ ix → decideInfusibleOrder s (operationInfusibleEdges l ix)))
-        (decideTraversalConstraint l s))
+        (decideAnd
+          (decideTraversalConstraint l s)
+          (decideAnd
+            (decideConsC l s)
+            (decideResOK s (DataflowGraph.resultSources (dataflowGraph l))))))
     )

@@ -1,4 +1,4 @@
-module Fusion.ShapeSound where
+module Fusion.Internal.ShapeSound where
 
 import Data.List
 
@@ -23,8 +23,8 @@ open import Fusion.Interpreters
 open import Fusion.Internal using (lookupOp; lookupOpWithInputs)
 open import Fusion.Analyze
 open import Fusion.Optimize
-open import Fusion.Sound
-open import Fusion.CodegenSound using (AllLen; Uniform; UnifK; GatherK; EqL; afunEq)
+open import Fusion.Internal.Sound
+open import Fusion.Internal.CodegenSound using (AllLen; Uniform; UnifK; GatherK; EqL; afunEq)
 open import Fusion.CodeGeneration using (codegen)
 
 -- the length of the first array of a list of values
@@ -104,7 +104,7 @@ lenEq l env (suc k) ix =
 -- the shape constraint inside Constraint
 constraintShapes : {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} {s : Solution l} →
   Constraint l s → ShapeConstraint l s
-constraintShapes (_ , (_ , (_ , (_ , (_ , (_ , (_ , sh))))))) = sh
+constraintShapes (_ , (_ , (_ , ((_ , (_ , (_ , (_ , sh)))) , _)))) = sh
 
 -- a single array of the right length makes the output list uniform
 outAllLen : {Δ : ctxt} {ty : ATy} (op : Op Δ ty) (ws : fromATy'L (AOut ty)) (N : ℕ) →
