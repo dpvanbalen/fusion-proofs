@@ -13,7 +13,6 @@ open import Data.Star.Environment using (lookup)
 open import Data.Star.List using (List; _∷_)
 open import Data.Star.Pointer using (done; step)
 open import Data.Sum using (_⊎_; inj₁; inj₂)
-open import Data.Sum.Properties using (inj₁-injective; inj₂-injective)
 open import Data.Unit using (tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
@@ -21,49 +20,9 @@ open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl; subs
 
 open import Fusion.Internal.Utils
 open import Fusion.Language
-open import Fusion.Internal
+open import Fusion.Internal.Core
 open import Fusion.Interpreters
-
-lookupBoundOperation :
-  {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ τ i) →
-  (scope : L (τ ◅◅ Γ) σ j) →
-  (ix : Fin i) →
-  lookupOpWithInputs (alet bound scope) (ix ↑ˡ j) ≡
-  lookupOpWithInputs bound ix
-lookupBoundOperation {i = i} {j = j} bound scope ix
-  rewrite splitAtBoundEmbedding i j ix = refl
-
-lookupScopeOperation :
-  {Γ : ctxt} {τ σ : List ATy'} {i j : ℕ} →
-  (bound : L Γ τ i) →
-  (scope : L (τ ◅◅ Γ) σ j) →
-  (ix : Fin j) →
-  lookupOpWithInputs (alet bound scope) (i ↑ʳ ix) ≡
-  lookupOpWithInputs scope ix
-lookupScopeOperation {i = i} {j = j} bound scope ix
-  rewrite splitAtScopeEmbedding i j ix = refl
-
-data ValueSource {Γ : ctxt} {τ : List ATy'} {n : ℕ}
-                 (l : L Γ τ n) (a : ATy') : Set where
-  externalSource : a ∈ Γ → ValueSource l a
-  operationSource :
-    (ix : Fin n) → (outputs : List ATy') → a ∈ outputs →
-    outputs ≡ AOut (proj₁ (proj₂ (lookupOp l ix))) →
-    ValueSource l a
-
-data Sources {Γ : ctxt} {τ : List ATy'} {n : ℕ}
-             (l : L Γ τ n) : ctxt → Set where
-  sources[] : Sources l ε
-  sources∷ : ∀ {a Δ} → ValueSource l a → Sources l Δ →
-             Sources l (a ∷ Δ)
-
-sourceAt :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {Δ : ctxt} {a : ATy'} →
-  Sources l Δ → a ∈ Δ → ValueSource l a
-sourceAt (sources∷ src _) (done refl ◅ _) = src
-sourceAt (sources∷ _ rest) (step _ ◅ ix) = sourceAt rest ix
+open import Fusion.Dataflow public
 
 data SourceOrigin {Γ : ctxt} {τ : List ATy'} {n : ℕ}
                   {l : L Γ τ n} {Δ : ctxt} {k : ℕ}
@@ -1005,14 +964,6 @@ scopeAlignedOperationEvaluation
     (evaluateAletScopeEvaluation bound scope env ix)
 
 private
-  inputSourcesFrom :
-    {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) →
-    (Δ : ctxt) → (∀ {a} → a ∈ Δ → a ∈ Γ) → Sources l Δ
-  inputSourcesFrom l ε _ = sources[]
-  inputSourcesFrom l (a ◅ Δ) embed =
-    sources∷ (externalSource (embed (done refl ◅ ε)))
-      (inputSourcesFrom l Δ (λ ix → embed (step _ ◅ ix)))
-
   inputSourcesBefore :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} (l : L Γ τ n) →
     (Δ : ctxt) → (embed : ∀ {a} → a ∈ Δ → a ∈ Γ) →
@@ -1034,14 +985,6 @@ private
   inputSourceAt {Δ = _ ◅ _} embed (done refl ◅ ε) = refl
   inputSourceAt {Δ = _ ◅ Δ} embed (step _ ◅ member) =
     inputSourceAt (λ selected → embed (step _ ◅ selected)) member
-
-  appendSources :
-    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-    {Δ Ξ : ctxt} →
-    Sources l Δ → Sources l Ξ → Sources l (Δ ◅◅ Ξ)
-  appendSources sources[] ys = ys
-  appendSources (sources∷ src xs) ys =
-    sources∷ src (appendSources xs ys)
 
   appendSourcesBefore :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
@@ -1282,27 +1225,6 @@ private
       fusibleDependencies : Data.List.List (Fin n × Fin n)
       infusibleDependencies : Data.List.List (Fin n × Fin n)
 
-  operationSourcesFrom :
-    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
-    (ix : Fin n) → (outputs remaining : List ATy') →
-    outputs ≡ AOut (proj₁ (proj₂ (lookupOp l ix))) →
-    (∀ {a} → a ∈ remaining → a ∈ outputs) → Sources l remaining
-  operationSourcesFrom ix outputs ε _ _ = sources[]
-  operationSourcesFrom ix outputs (a ◅ remaining) outputsMatch embed =
-    sources∷
-      (operationSource ix outputs (embed (done refl ◅ ε)) outputsMatch)
-      (operationSourcesFrom ix outputs remaining
-        outputsMatch
-        (λ ix → embed (step _ ◅ ix)))
-
-  operationSources :
-    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
-    (ix : Fin n) → (outputs : List ATy') →
-    outputs ≡ AOut (proj₁ (proj₂ (lookupOp l ix))) →
-    Sources l outputs
-  operationSources ix outputs outputsMatch =
-    operationSourcesFrom ix outputs outputs outputsMatch (λ ix → ix)
-
   operationSourcesOrigin :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
     {Δ : ctxt} {k : ℕ} {outputs : List ATy'} {ix : Fin k} →
@@ -1407,60 +1329,6 @@ private
           member)
       (boundAlignedOperationEvaluation
         {whole = whole} bound scope embed aligned env ix)
-
-  mapBoundOriginsValues :
-    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
-    {Δ Ξ : ctxt} {initial : Sources whole Δ}
-    {σ ρ : List ATy'} {i j : ℕ}
-    (bound : L Δ σ i) → (scope : L (σ ◅◅ Δ) ρ j) →
-    (embed : Fin (i Data.Nat.+ j) → Fin n) →
-    (aligned :
-      (ix : Fin (i Data.Nat.+ j)) →
-      lookupOpWithInputs whole (embed ix) ≡
-      lookupOpWithInputs (alet bound scope) ix) →
-    (env : Environment Δ) →
-    (sources : Sources whole Ξ) →
-    (origins :
-      SourcesOrigin initial
-        (λ ix → embed (ix ↑ˡ j)) sources) →
-    originValues
-      {whole = whole} {program = alet bound scope} {embed = embed}
-      aligned env (evaluateProgram (alet bound scope) env)
-      (mapBoundSourcesOrigin sources origins) ≡
-    originValues
-      {whole = whole} {program = bound}
-      {embed = λ ix → embed (ix ↑ˡ j)}
-      (λ ix →
-        trans (aligned (ix ↑ˡ j))
-          (lookupBoundOperation bound scope ix))
-      env (evaluateProgram bound env) origins
-  mapBoundOriginsValues bound scope embed aligned env sources origins[] =
-    refl
-  mapBoundOriginsValues {whole = whole} {j = j}
-    bound scope embed aligned env
-    (sources∷ source rest) (origins∷ origin origins) =
-    let boundAligned =
-          λ ix →
-            trans (aligned (ix ↑ˡ j))
-              (lookupBoundOperation bound scope ix)
-        fullHead =
-          originValue
-            {whole = _} {program = alet bound scope} {embed = embed}
-            aligned env (evaluateProgram (alet bound scope) env)
-            (mapBoundSourceOrigin origin)
-        boundHead =
-          originValue
-            {whole = _} {program = bound}
-            {embed = λ ix → embed (ix ↑ˡ j)}
-            boundAligned env (evaluateProgram bound env) origin
-        restValues =
-          originValues boundAligned env (evaluateProgram bound env) origins
-    in
-    trans
-      (cong (fullHead ,_)
-        (mapBoundOriginsValues bound scope embed aligned env rest origins))
-      (cong (_, restValues)
-        (mapBoundOriginValue bound scope embed aligned env origin))
 
   mapBoundOriginAt :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
@@ -1713,58 +1581,6 @@ private
 
   -- Array arguments are fusible inputs; an array reached through idx is an
   -- infusible dependency in the current language.
-  inputDependencies :
-    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-    {Δ : ctxt} {inputs : List ATy'} →
-    AllIn Δ inputs → Sources l Δ → Fin n →
-    Data.List.List (Fin n × Fin n)
-  inputDependencies all[] _ _ = Data.List.[]
-  inputDependencies (all∷ ix rest) sources consumer
-    with sourceAt sources ix
-  ... | externalSource _ = inputDependencies rest sources consumer
-  ... | operationSource producer _ _ _ =
-    (producer , consumer) Data.List.∷
-    inputDependencies rest sources consumer
-
-  inputDependenciesStrong :
-    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-    {Δ Ξ : ctxt} {inputs : List ATy'} →
-    AllIn Δ inputs → AllIn Ξ Δ → Sources l Ξ → Fin n →
-    Data.List.List (Fin n × Fin n)
-  inputDependenciesStrong all[] _ _ _ = Data.List.[]
-  inputDependenciesStrong (all∷ ix rest) selection sources consumer
-    with sourceAt sources (selectedAllIn selection ix)
-  ... | externalSource _ =
-    inputDependenciesStrong rest selection sources consumer
-  ... | operationSource producer _ _ _ =
-    (producer , consumer) Data.List.∷
-    inputDependenciesStrong rest selection sources consumer
-
-  scalarDependencies :
-    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-    {Δ : ctxt} {ty : ETy} →
-    EOp Δ ty → Sources l Δ → Fin n →
-    Data.List.List (Fin n × Fin n)
-  scalarDependencies (prim _) _ _ = Data.List.[]
-  scalarDependencies (idx ix e) sources consumer
-    with sourceAt sources ix
-  ... | externalSource _ = scalarDependencies e sources consumer
-  ... | operationSource producer _ _ _ =
-    (producer , consumer) Data.List.∷
-    scalarDependencies e sources consumer
-
-  operationScalarDependencies :
-    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-    {Δ : ctxt} {ty : ATy} →
-    Op Δ ty → Sources l Δ → Fin n →
-    Data.List.List (Fin n × Fin n)
-  operationScalarDependencies (Map f) sources consumer =
-    scalarDependencies f sources consumer
-  operationScalarDependencies (Generate size f) sources consumer =
-    scalarDependencies size sources consumer Data.List.++
-    scalarDependencies f sources consumer
-  operationScalarDependencies Gather sources consumer = Data.List.[]
-
   traceProgram :
     {Γ : ctxt} {τ : List ATy'} {n : ℕ} {Δ : ctxt}
     {outputs : List ATy'} {k : ℕ} →
@@ -1794,7 +1610,7 @@ private
           cong (λ found → AOut (proj₁ (proj₂ found))) (aligned zero)
     in
     traceResult
-      (operationSources consumer (AOut ty) (sym outputsMatch))
+      (operationOutputSources consumer (AOut ty) (sym outputsMatch))
       (operationSourcesOrigin {ix = zero} sources embed
         (sym outputsMatch) (AOut ty) (λ ix → ix))
       (λ { zero → sources })
@@ -2251,6 +2067,273 @@ private
             ix member
       }
 
+-- traceProgram computes the sources of Fusion.Dataflow (traceOutputs and traceContexts)
+private
+  substProj₁ :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
+    (P : {Z : ctxt} → Sources whole Z → Set) {Z0 Z1 : ctxt} →
+    (eq : Z0 ≡ Z1) → (t : Σ (Sources whole Z0) (P {Z0})) →
+    proj₁ (subst (λ Z → Σ (Sources whole Z) (P {Z})) eq t) ≡
+    subst (Sources whole) eq (proj₁ t)
+  substProj₁ P refl t = refl
+
+  traceContextsBound :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {Δ : ctxt} {σ ρ : List ATy'} {i j : ℕ}
+    (whole : L Γ τ n) (bound : L Δ σ i) (scope : L (σ ◅◅ Δ) ρ j) →
+    (embed : Fin (i Data.Nat.+ j) → Fin n) →
+    (aligned :
+      (ix : Fin (i Data.Nat.+ j)) →
+      lookupOpWithInputs whole (embed ix) ≡
+      lookupOpWithInputs (alet bound scope) ix) →
+    (sources : Sources whole Δ) →
+    (ix : Fin (i Data.Nat.+ j)) → (boundIx : Fin i) →
+    splitAt i ix ≡ inj₁ boundIx →
+    (eq :
+      proj₁ (lookupOpWithInputs bound boundIx) ≡
+      proj₁ (lookupOpWithInputs (alet bound scope) ix)) →
+    subst (Sources whole) eq
+      (traceContexts whole bound (λ ix → embed (ix ↑ˡ j))
+        (λ ix → trans (aligned (ix ↑ˡ j))
+          (lookupBoundOperation bound scope ix))
+        sources boundIx) ≡
+    traceContexts whole (alet bound scope) embed aligned sources ix
+  traceContextsBound {i = i} whole bound scope embed aligned sources
+    ix boundIx splitMatch eq
+    with splitAt i ix
+  traceContextsBound whole bound scope embed aligned sources
+    ix boundIx refl refl | inj₁ .boundIx = refl
+  traceContextsBound whole bound scope embed aligned sources
+    ix boundIx () eq | inj₂ _
+
+  traceContextsScope :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {Δ : ctxt} {σ ρ : List ATy'} {i j : ℕ}
+    (whole : L Γ τ n) (bound : L Δ σ i) (scope : L (σ ◅◅ Δ) ρ j) →
+    (embed : Fin (i Data.Nat.+ j) → Fin n) →
+    (aligned :
+      (ix : Fin (i Data.Nat.+ j)) →
+      lookupOpWithInputs whole (embed ix) ≡
+      lookupOpWithInputs (alet bound scope) ix) →
+    (sources : Sources whole Δ) →
+    (ix : Fin (i Data.Nat.+ j)) → (scopeIx : Fin j) →
+    splitAt i ix ≡ inj₂ scopeIx →
+    (eq :
+      proj₁ (lookupOpWithInputs scope scopeIx) ≡
+      proj₁ (lookupOpWithInputs (alet bound scope) ix)) →
+    subst (Sources whole) eq
+      (traceContexts whole scope (λ ix → embed (i ↑ʳ ix))
+        (λ ix → trans (aligned (i ↑ʳ ix))
+          (lookupScopeOperation bound scope ix))
+        (appendSources
+          (traceOutputs whole bound (λ ix → embed (ix ↑ˡ j))
+            (λ ix → trans (aligned (ix ↑ˡ j))
+              (lookupBoundOperation bound scope ix))
+            sources)
+          sources)
+        scopeIx) ≡
+    traceContexts whole (alet bound scope) embed aligned sources ix
+  traceContextsScope {i = i} whole bound scope embed aligned sources
+    ix scopeIx splitMatch eq
+    with splitAt i ix
+  traceContextsScope whole bound scope embed aligned sources
+    ix scopeIx refl refl | inj₂ .scopeIx = refl
+  traceContextsScope whole bound scope embed aligned sources
+    ix scopeIx () eq | inj₁ _
+
+  appendContextsAgree :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {Δ : ctxt} {σ ρ : List ATy'} {i j : ℕ}
+    (whole : L Γ τ n) (bound : L Δ σ i) (scope : L (σ ◅◅ Δ) ρ j) →
+    (embed : Fin (i Data.Nat.+ j) → Fin n) →
+    (aligned :
+      (ix : Fin (i Data.Nat.+ j)) →
+      lookupOpWithInputs whole (embed ix) ≡
+      lookupOpWithInputs (alet bound scope) ix) →
+    (sources : Sources whole Δ) →
+    (boundSources : Sources whole σ) →
+    (boundOrigins :
+      SourcesOrigin sources (λ ix → embed (ix ↑ˡ j)) boundSources) →
+    (boundContexts : (ix : Fin i) →
+      Sources whole (proj₁ (lookupOpWithInputs bound ix))) →
+    (boundContextOrigins : (ix : Fin i) →
+      SourcesOrigin sources (λ jx → embed (jx ↑ˡ j)) (boundContexts ix)) →
+    (boundContextBefore : (ix : Fin i) →
+      SourcesBefore (embed (ix ↑ˡ j)) (boundContexts ix)) →
+    (scopeContexts : (ix : Fin j) →
+      Sources whole (proj₁ (lookupOpWithInputs scope ix))) →
+    (scopeContextOrigins : (ix : Fin j) →
+      SourcesOrigin (appendSources boundSources sources)
+        (λ jx → embed (i ↑ʳ jx)) (scopeContexts ix)) →
+    (scopeContextBefore : (ix : Fin j) →
+      SourcesBefore (embed (i ↑ʳ ix)) (scopeContexts ix)) →
+    ((ix : Fin i) →
+      boundContexts ix ≡
+      traceContexts whole bound (λ ix → embed (ix ↑ˡ j))
+        (λ ix → trans (aligned (ix ↑ˡ j))
+          (lookupBoundOperation bound scope ix))
+        sources ix) →
+    ((ix : Fin j) →
+      scopeContexts ix ≡
+      traceContexts whole scope (λ ix → embed (i ↑ʳ ix))
+        (λ ix → trans (aligned (i ↑ʳ ix))
+          (lookupScopeOperation bound scope ix))
+        (appendSources
+          (traceOutputs whole bound (λ ix → embed (ix ↑ˡ j))
+            (λ ix → trans (aligned (ix ↑ˡ j))
+              (lookupBoundOperation bound scope ix))
+            sources)
+          sources)
+        ix) →
+    (ix : Fin (i Data.Nat.+ j)) → (split : Fin i ⊎ Fin j) →
+    (splitMatch : splitAt i ix ≡ split) →
+    proj₁ (appendOperationContextAt whole bound scope sources embed
+      boundSources boundOrigins boundContexts boundContextOrigins
+      boundContextBefore scopeContexts scopeContextOrigins
+      scopeContextBefore ix split splitMatch) ≡
+    traceContexts whole (alet bound scope) embed aligned sources ix
+  appendContextsAgree whole bound scope embed aligned sources
+    boundSources boundOrigins boundContexts boundContextOrigins
+    boundContextBefore scopeContexts scopeContextOrigins scopeContextBefore
+    boundAgree scopeAgree ix (inj₁ boundIx) splitMatch =
+    let eq = sym (cong proj₁ (lookupAletBoundSplit bound scope ix boundIx splitMatch))
+    in
+    trans
+      (substProj₁
+        (λ {_} s → SourcesOrigin sources embed s × SourcesBefore (embed ix) s)
+        eq _)
+      (trans (cong (subst (Sources whole) eq) (boundAgree boundIx))
+        (traceContextsBound whole bound scope embed aligned sources
+          ix boundIx splitMatch eq))
+  appendContextsAgree whole bound scope embed aligned sources
+    boundSources boundOrigins boundContexts boundContextOrigins
+    boundContextBefore scopeContexts scopeContextOrigins scopeContextBefore
+    boundAgree scopeAgree ix (inj₂ scopeIx) splitMatch =
+    let eq = sym (cong proj₁ (lookupAletScopeSplit bound scope ix scopeIx splitMatch))
+    in
+    trans
+      (substProj₁
+        (λ {_} s → SourcesOrigin sources embed s × SourcesBefore (embed ix) s)
+        eq _)
+      (trans (cong (subst (Sources whole) eq) (scopeAgree scopeIx))
+        (traceContextsScope whole bound scope embed aligned sources
+          ix scopeIx splitMatch eq))
+
+  traceAgrees :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {Δ : ctxt}
+    {outputs : List ATy'} {k : ℕ} →
+    (whole : L Γ τ n) → (program : L Δ outputs k) →
+    (embed : Fin k → Fin n) →
+    (aligned :
+      (ix : Fin k) →
+      lookupOpWithInputs whole (embed ix) ≡ lookupOpWithInputs program ix) →
+    (sources : Sources whole Δ) →
+    (embedOrder :
+      ∀ {ix iy} → FinBefore ix iy →
+      FinBefore (embed ix) (embed iy)) →
+    (initialBefore : (ix : Fin k) → SourcesBefore (embed ix) sources) →
+    (TraceResult.outputSources
+       (traceProgram whole program embed aligned sources embedOrder initialBefore) ≡
+     traceOutputs whole program embed aligned sources) ×
+    ((ix : Fin k) →
+      TraceResult.operationContexts
+        (traceProgram whole program embed aligned sources embedOrder initialBefore) ix ≡
+      traceContexts whole program embed aligned sources ix)
+  traceAgrees whole (var member) embed aligned sources embedOrder initialBefore =
+    refl , λ ()
+  traceAgrees whole (op operation inputs) embed aligned sources
+    embedOrder initialBefore =
+    refl , λ { zero → refl }
+  traceAgrees whole (alet {i = i} {j = j} bound scope)
+    embed aligned sources embedOrder initialBefore
+    with traceProgram whole bound
+        (λ ix → embed (ix ↑ˡ j))
+        (λ ix → trans (aligned (ix ↑ˡ j))
+          (lookupBoundOperation bound scope ix))
+        sources
+        (λ earlier → embedOrder (beforeLeft earlier))
+        (λ ix → initialBefore (ix ↑ˡ j)) in boundTraceMatch
+  ... | traceResult boundSources boundOrigins boundContexts
+        boundContextOrigins boundContextBefore
+        boundFusible boundInfusible
+    with traceProgram whole scope
+        (λ ix → embed (i ↑ʳ ix))
+        (λ ix → trans (aligned (i ↑ʳ ix))
+          (lookupScopeOperation bound scope ix))
+      (appendSources boundSources sources)
+        (λ earlier → embedOrder (beforeRight i earlier))
+        (λ ix →
+          appendSourcesBefore
+            (sourcesBeforeFromOrigins boundOrigins
+              (initialBefore (i ↑ʳ ix))
+              (λ boundIx →
+                embedOrder (beforeBoundScope boundIx ix)))
+            (initialBefore (i ↑ʳ ix))) in scopeTraceMatch
+  ... | traceResult scopeSources scopeOrigins scopeContexts
+        scopeContextOrigins scopeContextBefore
+        scopeFusible scopeInfusible =
+    let boundEmbed = λ ix → embed (ix ↑ˡ j)
+        boundAligned = λ ix →
+          trans (aligned (ix ↑ˡ j)) (lookupBoundOperation bound scope ix)
+        scopeEmbed = λ ix → embed (i ↑ʳ ix)
+        scopeAligned = λ ix →
+          trans (aligned (i ↑ʳ ix)) (lookupScopeOperation bound scope ix)
+        boundAgree =
+          traceAgrees whole bound boundEmbed boundAligned sources
+            (λ earlier → embedOrder (beforeLeft earlier))
+            (λ ix → initialBefore (ix ↑ˡ j))
+        scopeAgree =
+          traceAgrees whole scope scopeEmbed scopeAligned
+            (appendSources boundSources sources)
+            (λ earlier → embedOrder (beforeRight i earlier))
+            (λ ix →
+              appendSourcesBefore
+                (sourcesBeforeFromOrigins boundOrigins
+                  (initialBefore (i ↑ʳ ix))
+                  (λ boundIx →
+                    embedOrder (beforeBoundScope boundIx ix)))
+                (initialBefore (i ↑ʳ ix)))
+        boundOutputs =
+          trans (sym (cong TraceResult.outputSources boundTraceMatch))
+            (proj₁ boundAgree)
+    in
+    trans (sym (cong TraceResult.outputSources scopeTraceMatch))
+      (trans (proj₁ scopeAgree)
+        (cong (λ b → traceOutputs whole scope scopeEmbed scopeAligned
+                 (appendSources b sources))
+          boundOutputs)) ,
+    λ ix →
+      appendContextsAgree whole bound scope embed aligned sources
+        boundSources boundOrigins boundContexts boundContextOrigins
+        boundContextBefore scopeContexts scopeContextOrigins
+        scopeContextBefore
+        (λ boundIx →
+          trans
+            (sym (cong (λ t → TraceResult.operationContexts t boundIx)
+              boundTraceMatch))
+            (proj₂ boundAgree boundIx))
+        (λ scopeIx →
+          trans
+            (sym (cong (λ t → TraceResult.operationContexts t scopeIx)
+              scopeTraceMatch))
+            (trans (proj₂ scopeAgree scopeIx)
+              (cong (λ b → traceContexts whole scope scopeEmbed scopeAligned
+                       (appendSources b sources) scopeIx)
+                boundOutputs)))
+        ix (splitAt _ ix) refl
+
+-- inputDependencies, for inputs that are selected from a larger context
+strongInputDependencies :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
+  {Δ Ξ : ctxt} {inputs : List ATy'} →
+  AllIn Δ inputs → AllIn Ξ Δ → Sources l Ξ → Fin n →
+  Data.List.List (Fin n × Fin n)
+strongInputDependencies all[] _ _ _ = Data.List.[]
+strongInputDependencies (all∷ ix rest) selection sources consumer
+  with sourceAt sources (selectedAllIn selection ix)
+... | externalSource _ =
+  strongInputDependencies rest selection sources consumer
+... | operationSource producer _ _ _ =
+  (producer , consumer) Data.List.∷
+  strongInputDependencies rest selection sources consumer
+
 programInitialSources :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → Sources l Γ
@@ -2309,50 +2392,113 @@ record DataflowGraph {Γ : ctxt} {τ : List ATy'} {n : ℕ}
       DataflowSemantics l env resultSources resultOrigins
         operationContexts operationContextOrigins
 
+private
+  programTrace :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
+    (l : L Γ τ n) → TraceResult l l (programInitialSources l) (λ ix → ix)
+  programTrace l =
+    traceProgram l l (λ ix → ix) (λ ix → refl) (programInitialSources l)
+      (λ earlier → earlier)
+      (λ ix → inputSourcesBefore l _ (λ member → member) ix)
+
+  programTraceAgrees :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} → (l : L Γ τ n) →
+    (TraceResult.outputSources (programTrace l) ≡ resultsOf l) ×
+    ((ix : Fin n) →
+      TraceResult.operationContexts (programTrace l) ix ≡ contextsOf l ix)
+  programTraceAgrees l =
+    traceAgrees l l (λ ix → ix) (λ ix → refl) (programInitialSources l)
+      (λ earlier → earlier)
+      (λ ix → inputSourcesBefore l _ (λ member → member) ix)
+
+  substOriginValues :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
+    {Δ Ξ : ctxt} {outputs : List ATy'} {k : ℕ}
+    {program : L Δ outputs k} {initial : Sources whole Δ}
+    {embed : Fin k → Fin n} {sources sources' : Sources whole Ξ} →
+    (aligned :
+      (ix : Fin k) →
+      lookupOpWithInputs whole (embed ix) ≡
+      lookupOpWithInputs program ix) →
+    (env : Environment Δ) →
+    (evaluation : ProgramEvaluation program env) →
+    (eq : sources ≡ sources') →
+    (origins : SourcesOrigin initial embed sources) →
+    originValues aligned env evaluation
+      (subst (SourcesOrigin initial embed) eq origins) ≡
+    originValues aligned env evaluation origins
+  substOriginValues aligned env evaluation refl origins = refl
+
+  substOriginAt :
+    {Γ : ctxt} {τ : List ATy'} {n : ℕ} {whole : L Γ τ n}
+    {Δ Ξ : ctxt} {outputs : List ATy'} {k : ℕ}
+    {program : L Δ outputs k} {initial : Sources whole Δ}
+    {embed : Fin k → Fin n} {sources sources' : Sources whole Ξ} {a : ATy'} →
+    (aligned :
+      (ix : Fin k) →
+      lookupOpWithInputs whole (embed ix) ≡
+      lookupOpWithInputs program ix) →
+    (env : Environment Δ) →
+    (evaluation : ProgramEvaluation program env) →
+    (eq : sources ≡ sources') →
+    (origins : SourcesOrigin initial embed sources) →
+    (member : a ∈ Ξ) →
+    originValue aligned env evaluation
+      (sourceOriginAt (subst (SourcesOrigin initial embed) eq origins) member) ≡
+    originValue aligned env evaluation (sourceOriginAt origins member)
+  substOriginAt aligned env evaluation refl origins member = refl
+
 dataflowGraph :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
   (l : L Γ τ n) → DataflowGraph l
-dataflowGraph {n = n} l
-  with traceProgram l l (λ ix → ix) (λ ix → refl)
-    (inputSourcesFrom l _ (λ ix → ix))
-    (λ earlier → earlier)
-    (λ ix → inputSourcesBefore l _ (λ member → member) ix)
-    in traceMatch
-... | traceResult results resultOrigins contexts contextOrigins
-        contextsBefore fusible infusible =
+dataflowGraph l =
   record
-    { resultSources = results
-    ; resultOrigins = resultOrigins
-    ; operationContexts = contexts
-    ; operationContextOrigins = contextOrigins
-    ; operationContextSourcesBefore = contextsBefore
+    { resultSources = resultsOf l
+    ; resultOrigins =
+        subst (SourcesOrigin (programInitialSources l) (λ ix → ix))
+          (proj₁ (programTraceAgrees l))
+          (TraceResult.outputOrigins (programTrace l))
+    ; operationContexts = contextsOf l
+    ; operationContextOrigins = λ ix →
+        subst (SourcesOrigin (programInitialSources l) (λ ix → ix))
+          (proj₂ (programTraceAgrees l) ix)
+          (TraceResult.operationContextOrigins (programTrace l) ix)
+    ; operationContextSourcesBefore = λ ix →
+        subst (SourcesBefore ix)
+          (proj₂ (programTraceAgrees l) ix)
+          (TraceResult.operationContextsBefore (programTrace l) ix)
     ; operationFusibleEdges = λ ix →
         let strong = proj₂ (proj₂ (lookupStrongOpWithInputs l ix))
-        in inputDependenciesStrong
+        in strongInputDependencies
           (StrongOpWithInputs.inputs strong)
           (StrongOpWithInputs.inputWeakening strong)
-          (contexts ix) ix
-    ; fusibleEdges = fusible
-    ; infusibleEdges = infusible
+          (contextsOf l ix) ix
+    ; fusibleEdges = TraceResult.fusibleDependencies (programTrace l)
+    ; infusibleEdges = TraceResult.infusibleDependencies (programTrace l)
     ; semantics = λ env →
         let semantics =
-              subst
-                (λ trace →
-                  TraceSemantics l l
-                    (inputSourcesFrom l _ (λ member → member))
-                    (λ ix → ix) (λ ix → refl) env trace)
-                traceMatch
-                (traceProgramSemantics l l
-                  (λ ix → ix) (λ ix → refl)
-                  (inputSourcesFrom l _ (λ member → member))
-                  (λ earlier → earlier)
-                  (λ ix → inputSourcesBefore l _
-                    (λ member → member) ix)
-                  env)
+              traceProgramSemantics l l
+                (λ ix → ix) (λ ix → refl)
+                (programInitialSources l)
+                (λ earlier → earlier)
+                (λ ix → inputSourcesBefore l _
+                  (λ member → member) ix)
+                env
         in record
-          { resultSound = TraceSemantics.resultSound semantics
-          ; operationEnvironmentSound =
-              TraceSemantics.operationEnvironmentSound semantics
+          { resultSound =
+              trans
+                (substOriginValues (λ ix → refl) env (evaluateProgram l env)
+                  (proj₁ (programTraceAgrees l))
+                  (TraceResult.outputOrigins (programTrace l)))
+                (TraceSemantics.resultSound semantics)
+          ; operationEnvironmentSound = λ ix member →
+              trans
+                (TraceSemantics.operationEnvironmentSound semantics ix member)
+                (sym
+                  (substOriginAt (λ ix → refl) env (evaluateProgram l env)
+                    (proj₂ (programTraceAgrees l) ix)
+                    (TraceResult.operationContextOrigins (programTrace l) ix)
+                    member))
           }
     }
 
@@ -2383,13 +2529,6 @@ data OperationEdgeInList {n : ℕ} (edge : Fin n × Fin n) :
     ∀ {head rest} → OperationEdgeInList edge rest →
     OperationEdgeInList edge (head Data.List.∷ rest)
 
-strongInputDependencies :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {Δ Ξ : ctxt} {inputs : List ATy'} →
-  AllIn Δ inputs → AllIn Ξ Δ → Sources l Ξ → Fin n →
-  Data.List.List (Fin n × Fin n)
-strongInputDependencies = inputDependenciesStrong
-
 scalarInfusibleEdges :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
   {Δ : ctxt} {ty : ETy} →
@@ -2404,11 +2543,36 @@ operationScalarInfusibleEdges :
   Data.List.List (Fin n × Fin n)
 operationScalarInfusibleEdges = operationScalarDependencies
 
-operationInfusibleEdges :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} →
-  (l : L Γ τ n) → Fin n → Data.List.List (Fin n × Fin n)
-operationInfusibleEdges l ix =
-  operationScalarInfusibleEdges
-    (proj₂ (proj₂ (lookupOp l ix)))
-    (DataflowGraph.operationContexts (dataflowGraph l) ix)
-    ix
+-- the fusible edges of Fusion.Dataflow are the ones that the optimizer uses
+fusibleEdgesEntry :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n} →
+  (ix : Fin n) →
+  (entry : Σ ctxt λ Δ → Σ ATy λ σ → Op Δ σ × AllIn Δ (AIn σ)) →
+  (sources : Sources l (proj₁ entry)) →
+  inputDependencies (proj₂ (proj₂ (proj₂ entry))) sources ix ≡
+  strongInputDependencies
+    (StrongOpWithInputs.inputs
+      (strongOpWithInputs (proj₁ (proj₂ (proj₂ entry))) (proj₂ (proj₂ (proj₂ entry)))))
+    (StrongOpWithInputs.inputWeakening
+      (strongOpWithInputs (proj₁ (proj₂ (proj₂ entry))) (proj₂ (proj₂ (proj₂ entry)))))
+    sources ix
+fusibleEdgesEntry ix (_ , _ , Map _ , all∷ input all[]) sources
+  with sourceAt sources input
+... | externalSource _ = refl
+... | operationSource _ _ _ _ = refl
+fusibleEdgesEntry ix (_ , _ , Generate _ _ , all[]) sources = refl
+fusibleEdgesEntry ix (_ , _ , Gather , all∷ indices (all∷ values all[])) sources
+  with sourceAt sources indices
+... | externalSource _ with sourceAt sources values
+...   | externalSource _ = refl
+...   | operationSource _ _ _ _ = refl
+fusibleEdgesEntry ix (_ , _ , Gather , all∷ indices (all∷ values all[])) sources
+  | operationSource _ _ _ _ with sourceAt sources values
+...   | externalSource _ = refl
+...   | operationSource _ _ _ _ = refl
+
+fusibleEdgesAgree :
+  {Γ : ctxt} {τ : List ATy'} {n : ℕ} → (l : L Γ τ n) → (ix : Fin n) →
+  fusibleEdgesOf l ix ≡ DataflowGraph.operationFusibleEdges (dataflowGraph l) ix
+fusibleEdgesAgree l ix =
+  fusibleEdgesEntry ix (lookupOpWithInputs l ix) (contextsOf l ix)

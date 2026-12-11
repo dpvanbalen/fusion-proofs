@@ -1,7 +1,6 @@
 module Fusion.Internal.LivenessSound where
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
-open import Data.Empty using (⊥; ⊥-elim)
 open import Data.Maybe using (Maybe; just; nothing; map; _>>=_)
 import Data.List
 open import Data.Bool using (Bool)

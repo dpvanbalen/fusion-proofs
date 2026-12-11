@@ -1,6 +1,5 @@
 module Fusion.Internal.Final where
 
-import Data.List
 open import Data.Star.List using (List)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε)
 open import Data.Nat using (ℕ)
@@ -8,8 +7,8 @@ open import Data.Product using (proj₁; proj₂)
 
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Internal.Dataflow using (DataflowGraph; dataflowGraph)
-open import Fusion.Analyze
+open import Fusion.Constraint
+open import Fusion.Internal.Dataflow
 open import Fusion.Internal.Optimize
 open import Fusion.Internal.Liveness
 open import Fusion.Internal.CodegenSound using (GatherK; EqL)

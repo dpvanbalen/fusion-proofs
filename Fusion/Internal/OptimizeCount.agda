@@ -15,7 +15,7 @@ open import Relation.Nullary.Decidable using (⌊_⌋)
 
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Analyze using (Solution; Constraint)
+open import Fusion.Constraint using (Solution; Constraint)
 open import Fusion.Correctness using (clusterNodes; bit; countFin; existsFin; nonEmptyClusters)
 open import Fusion.Internal.Utils using (allFinSuccessor)
 import Fusion.Internal.Optimize as O

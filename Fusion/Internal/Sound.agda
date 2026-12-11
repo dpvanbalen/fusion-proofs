@@ -7,8 +7,7 @@ import Data.Unit
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Empty using (⊥-elim)
-open import Data.Fin using (Fin; join; splitAt; zero; _↑ˡ_; _↑ʳ_)
-open import Data.Fin.Properties using (≟-≡-refl)
+open import Data.Fin using (Fin; zero)
 open import Data.List using (allFin)
 open import Data.Nat using (ℕ)
 open import Data.Product using (_×_; proj₁; proj₂)
@@ -21,7 +20,7 @@ open import Data.Unit using (tt)
 open import Function.Base using (_∘_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (concat; map; ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; cong; cong₂; refl; subst; sym; trans)
-open import Relation.Nullary.Decidable using (Dec; yes; no)
+open import Relation.Nullary.Decidable using (yes; no)
 import Relation.Binary.HeterogeneousEquality as H
 open H using (_≅_)
 
@@ -31,8 +30,9 @@ open import Fusion.Interpreters
 open import Fusion.Internal.CodeGeneration
 open import Fusion.Internal.CodegenSound using (WF; EqL; cgSound; envRefl)
 import Data.Vec.Base as V
-open import Fusion.Internal
-open import Fusion.Analyze
+open import Fusion.Internal.Core
+open import Fusion.Constraint
+open import Fusion.Internal.Dataflow
 open import Fusion.Internal.Optimize
 
 originValueSourceSound :

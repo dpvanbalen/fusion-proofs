@@ -12,7 +12,7 @@ import Relation.Binary.HeterogeneousEquality as H
 open import Data.Star.Environment using (lookup)
 open import Data.Star.List using (List; [])
 open import Data.Star.Pointer using (done; step)
-open import Data.Unit using (⊤; tt)
+open import Data.Unit using (tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 open import Relation.Nullary.Decidable using (yes; no)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; subst)
@@ -20,8 +20,9 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans
 open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Internal using (lookupOp; lookupOpWithInputs)
-open import Fusion.Analyze
+open import Fusion.Internal.Core using (lookupOp; lookupOpWithInputs)
+open import Fusion.Constraint
+open import Fusion.Internal.Dataflow
 open import Fusion.Internal.Optimize
 open import Fusion.Internal.Sound
 open import Fusion.Internal.CodegenSound using (AllLen; Uniform; UnifK; GatherK; EqL; afunEq)

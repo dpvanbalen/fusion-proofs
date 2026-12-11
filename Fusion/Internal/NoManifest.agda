@@ -1,10 +1,10 @@
 module Fusion.Internal.NoManifest where
 
-open import Agda.Builtin.Sigma using (Σ; _,_)
+open import Agda.Builtin.Sigma using (_,_)
 open import Data.Bool using (Bool; true; false; not; _∧_)
 open import Data.Bool.Properties using (∧-identityʳ; ∧-zeroʳ)
 open import Data.Empty using (⊥-elim)
-open import Data.Unit using (⊤; tt)
+open import Data.Unit using (tt)
 open import Data.Fin using (Fin; _≟_)
 import Data.Fin as F
 import Data.Fin.Properties
@@ -22,9 +22,9 @@ open import Relation.Nullary.Decidable using (⌊_⌋)
 
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Analyze using (Solution; Constraint)
+open import Fusion.Constraint using (Solution; Constraint)
 open import Fusion.Correctness using (listLen; manifestArrays; countFin; bit; NoManifestFusedAway)
-open import Fusion.Internal using (lookupOp)
+open import Fusion.Internal.Core using (lookupOp)
 open import Fusion.Internal.OptimizeCount using (yes-⌊⌋; no-⌊⌋; countBits; countBits-allFin; countFin-cong)
 open import Fusion.Internal.DropCount using (zeros; LetsOK; kept; dropFusedAwayWith-inv)
 import Fusion.Internal.Liveness as Liveness

@@ -1,8 +1,7 @@
 module Fusion.Language where
 
 open import Agda.Builtin.Sigma using (_,_)
-open import Data.Fin using (Fin)
-open import Data.Nat using (ℕ; suc)
+open import Data.Nat using (ℕ)
 open import Data.Product using (_×_)
 open import Data.Star.Decoration using (↦)
 open import Data.Star.Environment using (Ctxt; Env; lookup; _∋_)
@@ -10,7 +9,7 @@ open import Data.Star.List using (List; []; _∷_)
 open import Data.Unit using (⊤; tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
 
-open import Fusion.Internal.Utils
+open import Level using (Level)
 
 data ETy : Set where
   int : ETy
@@ -124,6 +123,19 @@ rightOutsExact :
   Fusion li lo ri xs ti xs
 rightOutsExact ε f = f
 rightOutsExact (x ◅ xs) f = rightOut (rightOutsExact xs f)
+
+-- permutations of a list, used to reorder the inputs of a fused cluster
+data Permutation {a : Level} {A : Set a} : List A → List A → Set a where
+  perm-empty : Permutation ε ε
+  perm-keep  : ∀ {x xs ys} →
+               Permutation xs ys →
+               Permutation (x ◅ xs) (x ◅ ys)
+  perm-swap  : ∀ {x y xs} →
+               Permutation (x ◅ y ◅ xs) (y ◅ x ◅ xs)
+  perm-trans : ∀ {xs ys zs} →
+               Permutation xs ys →
+               Permutation ys zs →
+               Permutation xs zs
 
 data Cluster : ctxt → ATy → Set where
   sop : {τ : ATy} {Γ : ctxt} → Op Γ τ → Cluster Γ τ

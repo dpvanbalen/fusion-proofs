@@ -10,11 +10,15 @@ open import Relation.Binary.PropositionalEquality using (refl)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_)
 open import Data.Star.Environment using (lookup)
 open import Data.Star.List using (List)
-open import Data.Unit using (⊤; tt)
+open import Data.Unit using (tt)
 open import Function.Base using (_∘_)
 
-open import Fusion.Internal.Utils
 open import Fusion.Language
+
+-- loop i k f s runs f on i, i+1, .., i+k-1, threading the state s
+loop : {S : Set} → ℕ → ℕ → (ℕ → S → S) → S → S
+loop i zero f s = s
+loop i (suc k) f s = loop (suc i) k f (f i s)
 
 permute' : {xs ys : List ATy'} →
           Permutation xs ys →

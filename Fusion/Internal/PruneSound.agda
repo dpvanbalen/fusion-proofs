@@ -3,16 +3,16 @@ module Fusion.Internal.PruneSound where
 import Data.List
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Bool using (Bool; true; false)
-open import Data.Empty using (⊥; ⊥-elim)
-open import Data.Maybe using (Maybe; just; nothing; map; _>>=_)
+open import Function.Base using (case_of_)
+open import Data.Empty using (⊥)
+open import Data.Maybe using (just; nothing; _>>=_)
 open import Data.Nat using (ℕ; zero; suc)
 open import Data.Product using (_×_; proj₁; proj₂)
-open import Data.Star.Decoration using (↦; _◅◅◅_)
+open import Data.Star.Decoration using (_◅◅◅_)
 open import Data.Star.List using (List)
 open import Data.Unit using (⊤; tt)
-open import Function.Base using (case_of_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
-open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; cong₂; subst)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans; cong; subst)
 
 open import Fusion.Internal.Utils
 open import Fusion.Language
@@ -21,8 +21,9 @@ open import Fusion.Internal.Liveness
 open import Fusion.Internal.LivenessSound
 open import Fusion.Internal.CodegenSound using (AllLen; Uniform; UnifK; GatherK; EqL; afunEq)
 open import Fusion.Internal.CodeGeneration using (codegen)
-open import Fusion.Internal using (lookupOp)
-open import Fusion.Analyze
+open import Fusion.Internal.Core using (lookupOp)
+open import Fusion.Constraint
+open import Fusion.Internal.Dataflow
 open import Fusion.Internal.Optimize
 open import Fusion.Internal.Sound
 open import Fusion.Internal.ShapeSound

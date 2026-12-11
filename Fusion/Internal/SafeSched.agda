@@ -1,8 +1,7 @@
 module Fusion.Internal.SafeSched where
 
 import Data.List
-open import Agda.Builtin.Sigma using (Σ; _,_)
-open import Data.Bool using (Bool; true; false)
+open import Agda.Builtin.Sigma using (_,_)
 open import Data.Fin using (Fin; inject₁) renaming (zero to fzero; suc to fsuc)
 open import Data.Nat using (ℕ; zero; suc; _+_)
 open import Data.Product using (_×_; proj₁; proj₂)
@@ -15,8 +14,9 @@ import Data.List.Properties as LP
 
 open import Fusion.Internal.Utils
 open import Fusion.Language
-open import Fusion.Internal using (lookupOp; Weakening; wno; wid; wnos; weakenIdx)
-open import Fusion.Analyze
+open import Fusion.Internal.Core using (lookupOp; Weakening; wno; wid; wnos; weakenIdx)
+open import Fusion.Constraint
+open import Fusion.Internal.Dataflow
 open import Fusion.Internal.Optimize
 open import Fusion.Internal.Liveness
 open import Fusion.Internal.Total

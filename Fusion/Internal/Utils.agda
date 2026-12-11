@@ -9,7 +9,6 @@ open import Data.List using (allFin)
 open import Data.List.Properties using (map-tabulate)
 open import Data.Nat using (ℕ; zero; suc; _≤_; _≤?_)
 open import Data.Product using (_×_; _,_)
-open import Data.Star.Decoration using (_◅◅◅_)
 open import Data.Star.List using (List)
 open import Data.Sum using (inj₁; inj₂)
 open import Level using (Level)
@@ -33,20 +32,6 @@ listToStar :
   Data.List.List B → Star (λ _ _ → B) i i
 listToStar Data.List.[]       = ε
 listToStar (x Data.List.∷ xs) = x ◅ listToStar xs
-
-splitAtBoundEmbedding :
-  (i j : ℕ) (ix : Fin i) →
-  splitAt i (ix ↑ˡ j) ≡ inj₁ ix
-splitAtBoundEmbedding (Data.Nat.suc i) j zero = refl
-splitAtBoundEmbedding (Data.Nat.suc i) j (suc ix)
-  rewrite splitAtBoundEmbedding i j ix = refl
-
-splitAtScopeEmbedding :
-  (i j : ℕ) (ix : Fin j) →
-  splitAt i (i ↑ʳ ix) ≡ inj₂ ix
-splitAtScopeEmbedding Data.Nat.zero j ix = refl
-splitAtScopeEmbedding (Data.Nat.suc i) j ix
-  rewrite splitAtScopeEmbedding i j ix = refl
 
 allFinSuccessor :
   (m : ℕ) →
@@ -89,19 +74,3 @@ decideAnd : {P Q : Set} → Dec P → Dec Q → Dec (P × Q)
 decideAnd (yes p) (yes q) = yes (p , q)
 decideAnd (no ¬p) _ = no λ { (p , _) → ¬p p }
 decideAnd (yes _) (no ¬q) = no λ { (_ , q) → ¬q q }
-
-data Permutation {a : Level} {A : Set a} : List A → List A → Set a where
-  perm-empty : Permutation ε ε
-  perm-keep  : ∀ {x xs ys} →
-               Permutation xs ys →
-               Permutation (x ◅ xs) (x ◅ ys)
-  perm-swap  : ∀ {x y xs} →
-               Permutation (x ◅ y ◅ xs) (y ◅ x ◅ xs)
-  perm-trans : ∀ {xs ys zs} →
-               Permutation xs ys →
-               Permutation ys zs →
-               Permutation xs zs
-
-loop : {S : Set} → ℕ → ℕ → (ℕ → S → S) → S → S
-loop i zero f s = s
-loop i (suc k) f s = loop (suc i) k f (f i s)

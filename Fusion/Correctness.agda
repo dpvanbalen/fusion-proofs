@@ -11,7 +11,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_)
 
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Analyze using (Solution)
+open import Fusion.Constraint using (Solution)
 
 -- Number of cluster nodes in a fused program.
 clusterNodes : {Γ : ctxt} {τ : List ATy'} → K Γ τ → ℕ

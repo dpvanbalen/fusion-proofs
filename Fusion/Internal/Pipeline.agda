@@ -3,7 +3,7 @@ module Fusion.Internal.Pipeline where
 import Data.List
 open import Data.Star.List using (List)
 open import Data.Nat using (ℕ)
-open import Data.Product using (proj₁; proj₂)
+open import Data.Product using (proj₂)
 open import Data.Empty using (⊥)
 open import Data.Maybe using (just; nothing)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε)
@@ -12,7 +12,7 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; trans; sym
 open import Fusion.Example
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Analyze using (Solution; Constraint; constraintResOK; constraintConsC)
+open import Fusion.Constraint using (Solution; Constraint; constraintResOK; constraintConsC)
 open import Fusion.Internal.PruneSound using (prunedProgram)
 open import Fusion.Internal.CodegenSound using (GatherK; EqL)
 open import Fusion.Internal.Utils using (unJust; justUnJust)

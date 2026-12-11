@@ -16,7 +16,7 @@ open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _�
 
 open import Fusion.Internal.Utils
 open import Fusion.Language
-open import Fusion.Analyze using (Solution)
+open import Fusion.Constraint using (Solution)
 -- deleting one entry of a list
 data Del (y : ATy') : List ATy' → List ATy' → Set where
   delHere : {xs : List ATy'} → Del y (y ◅ xs) xs

@@ -4,10 +4,9 @@ import Data.Nat.Properties as NatP
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Empty using (⊥-elim)
-open import Data.Fin using (Fin; inject₁; lower₁; zero; suc; toℕ; _≟_; _↑ˡ_; _↑ʳ_)
+open import Data.Fin using (Fin; inject₁; lower₁; zero; suc; toℕ; _≟_)
 open import Data.Fin.Properties using (inject₁-lower₁; toℕ-inject₁; toℕ-lower₁; toℕ<n)
 open import Data.List using (allFin)
-open import Data.List.Properties using (map-tabulate)
 open import Data.Nat using (ℕ; _≤_; _<_; z≤n; s≤s; z<s; s<s)
 open import Data.Product using (_×_; proj₁; proj₂)
 open import Data.Star.List using (List; _∷_)
@@ -20,8 +19,9 @@ open import Relation.Nullary.Decidable using (Dec; no; yes)
 
 open import Fusion.Internal.Utils
 open import Fusion.Language
-open import Fusion.Internal
-open import Fusion.Analyze
+open import Fusion.Internal.Core
+open import Fusion.Constraint
+open import Fusion.Internal.Dataflow
 
 data MergePlan (Γ : ctxt) :
      List ATy' → List ATy' → List ATy' → Set where
@@ -2498,7 +2498,8 @@ constraintFusibleOrders :
   (ix : Fin n) →
   FusibleOrder s
     (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix)
-constraintFusibleOrders (_ , (orders , _)) = orders
+constraintFusibleOrders {l = l} {s = s} (_ , (orders , _)) ix =
+  subst (FusibleOrder s) (fusibleEdgesAgree l ix) (orders ix)
 
 constraintOperationTraversals :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}

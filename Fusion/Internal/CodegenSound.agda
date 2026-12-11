@@ -1,9 +1,9 @@
 module Fusion.Internal.CodegenSound where
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
+open import Data.Bool.Base using (if_then_else_)
 open import Data.Bool using (true; false)
 open import Data.Maybe using (just; nothing)
-open import Data.Bool.Base using (if_then_else_)
 open import Data.Empty using (⊥-elim)
 open import Data.Nat using (ℕ; suc; zero; _<ᵇ_; _+_; _<_; _≤_; _≡ᵇ_)
 open import Data.Product using (_×_; proj₁; proj₂)

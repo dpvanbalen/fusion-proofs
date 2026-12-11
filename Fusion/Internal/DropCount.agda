@@ -1,17 +1,17 @@
 module Fusion.Internal.DropCount where
 
-open import Agda.Builtin.Sigma using (Σ; _,_)
+open import Agda.Builtin.Sigma using (_,_)
 open import Data.Bool using (Bool; true; false)
 open import Data.Empty using (⊥; ⊥-elim)
 open import Data.Maybe using (Maybe; just; nothing; map; _>>=_)
 import Data.List
 open import Data.Nat using (ℕ; zero; suc; _+_)
 import Data.Nat.Properties as NP
-open import Data.Product using (_×_; proj₁; proj₂)
+open import Data.Product using (_×_)
 open import Data.Star.List using (List)
 open import Data.Unit using (⊤; tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
-open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong; cong₂; trans; sym; subst)
+open import Relation.Binary.PropositionalEquality using (_≡_; refl; cong; cong₂; trans; sym)
 
 open import Fusion.Language
 open import Fusion.Interpreters

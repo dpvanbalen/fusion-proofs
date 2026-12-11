@@ -2,10 +2,10 @@ module Fusion.Internal.Safety where
 
 import Data.List
 open import Agda.Builtin.Sigma using (Σ; _,_)
-open import Data.Bool using (Bool; true; false)
+open import Data.Bool using (Bool; false)
 open import Data.Empty using (⊥; ⊥-elim)
 open import Data.Fin using (Fin)
-open import Data.Nat using (ℕ; zero; suc; _+_; _≤_; s≤s; z≤n)
+open import Data.Nat using (ℕ; zero; suc; _+_; _≤_; s≤s)
 open import Data.Product using (_×_; proj₁; proj₂)
 open import Data.Star.List using (List)
 open import Data.Star.Pointer using (done; step)
@@ -19,8 +19,9 @@ open import Relation.Binary.PropositionalEquality using (_≡_; refl; sym; trans
 
 open import Fusion.Internal.Utils
 open import Fusion.Language
-open import Fusion.Internal
-open import Fusion.Analyze
+open import Fusion.Internal.Core
+open import Fusion.Constraint
+open import Fusion.Internal.Dataflow
 open import Fusion.Internal.Optimize
 open import Fusion.Internal.Liveness
 open import Fusion.Internal.Total

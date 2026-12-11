@@ -1,4 +1,4 @@
-module Fusion.Internal where
+module Fusion.Internal.Core where
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Fin using (Fin; splitAt; zero)
@@ -9,10 +9,11 @@ open import Data.Star.Pointer using (step; done)
 open import Data.Sum using (inj₁; inj₂)
 open import Function.Base using (_∘_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
-open import Relation.Binary.PropositionalEquality using (_≡_; cong; refl)
+open import Relation.Binary.PropositionalEquality using (refl)
 
 open import Fusion.Internal.Utils
 open import Fusion.Language
+open import Fusion.Dataflow public using (lookupOpWithInputs; lookupOp; selectedAllIn)
 
 data Weakening : ctxt → ctxt → Set where
   wbase : Weakening [] []
@@ -81,21 +82,6 @@ strongestOp (Generate n f) with strongestEOp n | strongestEOp f
 ... | Δ , wb , wl , wr = Δ , Generate (weakenEOp n' wl) (weakenEOp f' wr) , wb
 strongestOp Gather = [] , Gather , wempty
 
-lookupOpWithInputs :
-  {Γ : ctxt} {n : ℕ} {τ : List ATy'} →
-  (l : L Γ τ n) → Fin n →
-  Σ ctxt λ Δ → Σ ATy λ σ → Op Δ σ × AllIn Δ (AIn σ)
-lookupOpWithInputs (alet {i = i} bnd scp) ix with splitAt i ix
-... | inj₁ j = lookupOpWithInputs bnd j
-... | inj₂ j = lookupOpWithInputs scp j
-lookupOpWithInputs (op {τ = τ} {Γ = Γ} o ixs) zero = Γ , τ , o , ixs
-
-selectedAllIn :
-  {Γ Δ : ctxt} {a : ATy'} → AllIn Γ Δ → a ∈ Δ → a ∈ Γ
-selectedAllIn (all∷ ix rest) (done refl ◅ _) = ix
-selectedAllIn (all∷ ix rest) (step _ ◅ member) =
-  selectedAllIn rest member
-
 record StrongOpWithInputs (Γ : ctxt) (σ : ATy) : Set where
   field
     operationContext : ctxt
@@ -151,9 +137,3 @@ lookupStrongOpWithInputs l ix
   with lookupOpWithInputs l ix
 ... | Δ , σ , o , ixs
   = Δ , σ , strongOpWithInputs o ixs
-
-lookupOp : {Γ : ctxt} {n : ℕ} {τ : List ATy'} → L Γ τ n → Fin n → Σ ctxt (Σ ATy ∘ Op)
-lookupOp l ix =
-  proj₁ (lookupOpWithInputs l ix) ,
-  proj₁ (proj₂ (lookupOpWithInputs l ix)) ,
-  proj₁ (proj₂ (proj₂ (lookupOpWithInputs l ix)))

@@ -12,23 +12,22 @@ open import Data.Star.List using (List)
 open import Data.Star.Pointer using (done; step)
 open import Data.Unit using (⊤; tt)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε; _◅_; _◅◅_)
-open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl; sym; trans; cong; cong₂; subst)
+open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; refl; sym; trans; cong; subst)
 open import Relation.Nullary.Decidable using (yes; no)
 
 open import Fusion.Internal.Utils
 open import Fusion.Language
-open import Fusion.Internal using (lookupOp; lookupOpWithInputs; Weakening; wno; wid; weakenIdx; weakenAllIn; StrongOpWithInputs)
+open import Fusion.Internal.Core using (lookupOp; lookupOpWithInputs; wno; wid; weakenAllIn; StrongOpWithInputs)
 open import Fusion.Internal.Sound using (weakenIdxAppendLeft; weakenIdxAppendRight)
-open import Fusion.Analyze
+open import Fusion.Constraint
 open import Fusion.Internal.Optimize
 open import Fusion.Internal.Liveness
 open import Fusion.Internal.Total
 open import Fusion.Internal.Position
 open import Fusion.Internal.Safety using (depthPos; leftDepthLt; notBefore)
 import Data.List.Properties as LP
-import Data.Nat.Properties
 import Data.Nat.Properties as NatP
-open import Fusion.Internal.Dataflow using (SourcesBefore; sourcesBefore[]; sourcesBefore∷; sourceBeforeAt; operationBefore; FinBefore; beforeSuc)
+open import Fusion.Internal.Dataflow using (SourcesBefore; sourcesBefore[]; sourcesBefore∷; sourceBeforeAt; operationBefore; FinBefore; beforeSuc; DataflowGraph; dataflowGraph)
 
 -- lists without duplicates
 data ND {n : ℕ} : Data.List.List (Fin n) → Set where

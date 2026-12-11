@@ -2,13 +2,12 @@ module Fusion.Internal.Correctness where
 
 open import Data.Star.List using (List)
 open import Data.Nat using (ℕ)
-open import Data.Product using (Σ; _×_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (ε)
 open import Relation.Binary.PropositionalEquality using (_≡_; refl)
 
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Analyze using (Solution; Constraint)
+open import Fusion.Constraint using (Solution; Constraint)
 open import Fusion.Correctness using (RealizesClusters; NoManifestFusedAway; LoopPerCluster)
 
 import Fusion.Internal.Optimize as Optimize

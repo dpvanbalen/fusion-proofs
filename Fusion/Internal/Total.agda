@@ -3,11 +3,10 @@ module Fusion.Internal.Total where
 import Data.List
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Bool using (Bool; true; false)
-open import Data.Empty using (⊥; ⊥-elim)
 open import Data.Maybe using (Maybe; just; nothing; map; _>>=_)
 open import Data.Nat using (ℕ; zero; suc; _+_; _≤_; s≤s)
 open import Data.Nat.Properties using (≤-refl)
-open import Data.Product using (_×_; proj₁; proj₂)
+open import Data.Product using (_×_)
 open import Data.Star.List using (List)
 open import Data.Star.Pointer using (done; step)
 open import Data.Unit using (⊤; tt)
