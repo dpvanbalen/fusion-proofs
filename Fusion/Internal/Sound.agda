@@ -1,4 +1,4 @@
-module Fusion.Sound where
+module Fusion.Internal.Sound where
 
 
 import Data.Fin
@@ -7,8 +7,7 @@ import Data.Unit
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Empty using (⊥-elim)
-open import Data.Fin using (Fin; join; splitAt; zero; _↑ˡ_; _↑ʳ_)
-open import Data.Fin.Properties using (≟-≡-refl)
+open import Data.Fin using (Fin; zero)
 open import Data.List using (allFin)
 open import Data.Nat using (ℕ)
 open import Data.Product using (_×_; proj₁; proj₂)
@@ -21,16 +20,20 @@ open import Data.Unit using (tt)
 open import Function.Base using (_∘_)
 open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (concat; map; ε; _◅_; _◅◅_)
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; cong; cong₂; refl; subst; sym; trans)
-open import Relation.Nullary.Decidable using (Dec; yes; no)
+open import Relation.Nullary.Decidable using (yes; no)
 import Relation.Binary.HeterogeneousEquality as H
 open H using (_≅_)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
 open import Fusion.Interpreters
-open import Fusion.Internal
-open import Fusion.Analyze
-open import Fusion.Optimize
+open import Fusion.Internal.CodeGeneration
+open import Fusion.Internal.CodegenSound using (WF; EqL; cgSound; envRefl)
+import Data.Vec.Base as V
+open import Fusion.Internal.Core
+open import Fusion.Constraint
+open import Fusion.Internal.Dataflow
+open import Fusion.Internal.Optimize
 
 originValueSourceSound :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ}
@@ -240,7 +243,7 @@ mergePlanRoute (passOutput plan) env (value , outputValues) =
       (idxAllWeakenUnderHead value
         (toEnv outputValues ◅◅◅ env)
         (mergePlanInputs plan)))
-mergePlanRoute {Γ = Γ} (useOutput plan) env (value , outputValues) =
+mergePlanRoute {Γ = Γ} (useOutput _ plan) env (value , outputValues) =
   cong₂ _,_
     (sym
       (trans
@@ -285,7 +288,7 @@ mergePlanOutputs {rightOutputs = rightOutputs} plan[] tt rightValues =
   rightOutsExactOutputs rightOutputs rightValues
 mergePlanOutputs (passOutput plan) (value , outputValues) rightValues =
   cong (value ,_) (mergePlanOutputs plan outputValues rightValues)
-mergePlanOutputs (useOutput plan) (value , outputValues) rightValues =
+mergePlanOutputs (useOutput _ plan) (value , outputValues) rightValues =
   cong (value ,_) (mergePlanOutputs plan outputValues rightValues)
 mergePlanOutputs (useEnvironment member plan) outputValues rightValues =
   mergePlanOutputs plan outputValues rightValues
@@ -1521,10 +1524,10 @@ renameEOpAtSound {l = l} s consumer env (idx member index)
         ⟦ renameEOpAt s consumer index sources order ⟧ₑ
           (clusterEnvironmentValue l env s
             (Solution.clusterOf s consumer))
-      originalArray = lookup ATy' localEnv member
+      originalArray = readArr (lookup ATy' localEnv member)
   in
   trans
-    (cong (λ array → array renamedIndex) arraySound)
+    (cong (λ array → readArr array renamedIndex) arraySound)
     (cong (λ indexValue → originalArray indexValue) indexSound)
 renameEOpAtSound {l = l} s consumer env (idx member index)
   sources (clusterMember , restOrder) localEnv localSound
@@ -1534,7 +1537,7 @@ renameEOpAtSound {l = l} s consumer env (idx member index)
           consumer producer clusterMember
           (subst (λ outputTypes → _ ∈ outputTypes)
             outputsMatch outputMember)
-      originalArray = lookup ATy' localEnv member
+      originalArray = readArr (lookup ATy' localEnv member)
       renamedIndex =
         ⟦ renameEOpAt s consumer index sources restOrder ⟧ₑ
           (clusterEnvironmentValue l env s
@@ -1563,7 +1566,7 @@ renameEOpAtSound {l = l} s consumer env (idx member index)
                   (localSound member)))))
   in
   trans
-    (cong (λ array → array renamedIndex) arraySound)
+    (cong (λ array → readArr array renamedIndex) arraySound)
     (cong (λ indexValue → originalArray indexValue)
       (renameEOpAtSound s consumer env index sources restOrder
         localEnv localSound))
@@ -1591,8 +1594,8 @@ renameOpAtSound :
     inputValues ≡
   afun {ty} (⟦ operation ⟧ₒ localEnv) inputValues
 renameOpAtSound s consumer env (Map function) sources order
-  localEnv localSound (xs , tt) =
-  cong (λ selected → (selected ∘ xs , tt))
+  localEnv localSound ((n , xs) , tt) =
+  cong (λ selected → ((n , selected ∘ xs) , tt))
     (renameEOpAtSound s consumer env function sources order
       localEnv localSound)
 renameOpAtSound {l = l} s consumer env
@@ -1602,7 +1605,9 @@ renameOpAtSound {l = l} s consumer env
     (scalarInfusibleEdges function sources consumer)
     order
 ... | sizeOrder , functionOrder =
-  cong (_, tt)
+  cong₂ (λ m f → ((m , f) , tt))
+    (renameEOpAtSound s consumer env size sources sizeOrder
+      localEnv localSound)
     (renameEOpAtSound s consumer env function sources functionOrder
       localEnv localSound)
 renameOpAtSound s consumer env Gather sources order
@@ -2414,3 +2419,13 @@ sound :
   ⟦ p ⟧ₗ ε ≡ ⟦ optimize p s corr ⟧ₖ ε
 sound p s corr =
   soundFromBuildSolution p s corr (deriveBuildSolution p s corr) ε
+
+-- codegen preserves semantics: within their ranges, the arrays of the generated imperative
+-- program equal those of the K program, for well-formed programs (WF: equal output lengths
+-- within a cluster, gathers read within range). For optimized programs the lengths follow
+-- from the shape constraint, see codegenOptimizeSound in Fusion.Internal.ShapeSound.
+codegenSound :
+  {Γ : ctxt} {τ : List ATy'} →
+  (k : K Γ τ) → (env : Environment Γ) → WF k env →
+  EqL τ (⟦ k ⟧ₖ env) (idxAll {τ} (⟦ proj₁ (proj₂ (codegen k)) ⟧ᵢ env ∅ᵥ) (proj₂ (proj₂ (codegen k))))
+codegenSound k env wf = proj₁ (cgSound (λ p → p) k env env (envRefl env) wf)

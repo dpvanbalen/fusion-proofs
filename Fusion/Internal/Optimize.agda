@@ -1,13 +1,12 @@
-module Fusion.Optimize where
+module Fusion.Internal.Optimize where
 
 import Data.Nat.Properties as NatP
 
 open import Agda.Builtin.Sigma using (Σ; _,_)
 open import Data.Empty using (⊥-elim)
-open import Data.Fin using (Fin; inject₁; lower₁; zero; suc; toℕ; _≟_; _↑ˡ_; _↑ʳ_)
+open import Data.Fin using (Fin; inject₁; lower₁; zero; suc; toℕ; _≟_)
 open import Data.Fin.Properties using (inject₁-lower₁; toℕ-inject₁; toℕ-lower₁; toℕ<n)
 open import Data.List using (allFin)
-open import Data.List.Properties using (map-tabulate)
 open import Data.Nat using (ℕ; _≤_; _<_; z≤n; s≤s; z<s; s<s)
 open import Data.Product using (_×_; proj₁; proj₂)
 open import Data.Star.List using (List; _∷_)
@@ -18,10 +17,11 @@ open import Relation.Binary.Construct.Closure.ReflexiveTransitive using (concat;
 open import Relation.Binary.PropositionalEquality using (_≡_; _≢_; cong; cong₂; refl; subst; sym; trans)
 open import Relation.Nullary.Decidable using (Dec; no; yes)
 
-open import Fusion.Utils
+open import Fusion.Internal.Utils
 open import Fusion.Language
-open import Fusion.Internal
-open import Fusion.Analyze
+open import Fusion.Internal.Core
+open import Fusion.Constraint
+open import Fusion.Internal.Dataflow
 
 data MergePlan (Γ : ctxt) :
      List ATy' → List ATy' → List ATy' → Set where
@@ -34,6 +34,7 @@ data MergePlan (Γ : ctxt) :
 
   useOutput :
     ∀ {x outputs envInputs inputs} →
+    ℕ → -- traversal order of the fused array
     MergePlan Γ outputs envInputs inputs →
     MergePlan Γ (x ∷ outputs) envInputs (x ∷ inputs)
 
@@ -50,7 +51,7 @@ mergePlanToFusion :
 mergePlanToFusion {rightOutputs = rightOutputs} plan[] =
   rightOutsExact rightOutputs Base
 mergePlanToFusion (passOutput plan) = leftOut (mergePlanToFusion plan)
-mergePlanToFusion (useOutput plan) = Diagonal (mergePlanToFusion plan)
+mergePlanToFusion (useOutput o plan) = Diagonal o (mergePlanToFusion plan)
 mergePlanToFusion (useEnvironment _ plan) = rightIn (mergePlanToFusion plan)
 
 mergePlanInputs :
@@ -62,7 +63,7 @@ mergePlanInputs {Γ = Γ} {outputs = x ◅ outputs}
                 (passOutput plan) =
   weakenAllIn (mergePlanInputs plan) (wno wid)
 mergePlanInputs {Γ = Γ} {outputs = x ◅ outputs}
-                (useOutput plan) =
+                (useOutput _ plan) =
   all∷ (weakenIdx (done refl ◅ ε) (proj₁ (wappend' {τ = x ◅ outputs} {σ = Γ})))
        (weakenAllIn (mergePlanInputs plan) (wno wid))
 mergePlanInputs {Γ = Γ} {outputs = outputs}
@@ -77,7 +78,7 @@ mergePlanEnvironmentInputs :
 mergePlanEnvironmentInputs plan[] = all[]
 mergePlanEnvironmentInputs (passOutput plan) =
   mergePlanEnvironmentInputs plan
-mergePlanEnvironmentInputs (useOutput plan) =
+mergePlanEnvironmentInputs (useOutput _ plan) =
   mergePlanEnvironmentInputs plan
 mergePlanEnvironmentInputs (useEnvironment ix plan) =
   all∷ ix (mergePlanEnvironmentInputs plan)
@@ -165,12 +166,13 @@ routeEnvironmentInput {prefix = x ◅ prefix} member =
 
 routePrefixInput :
   {Γ prefix : ctxt} {a : ATy'} →
+  ℕ →
   a ∈ prefix →
   MergePlan Γ prefix ε (a ◅ ε)
-routePrefixInput {prefix = x ◅ prefix} (done refl ◅ _) =
-  useOutput (passOutputs {outputs = prefix})
-routePrefixInput {prefix = x ◅ prefix} (step _ ◅ member) =
-  passOutput (routePrefixInput {prefix = prefix} member)
+routePrefixInput {prefix = x ◅ prefix} o (done refl ◅ _) =
+  useOutput o (passOutputs {outputs = prefix})
+routePrefixInput {prefix = x ◅ prefix} o (step _ ◅ member) =
+  passOutput (routePrefixInput {prefix = prefix} o member)
 
 appendMergePlan :
   {Γ : ctxt}
@@ -184,8 +186,8 @@ appendMergePlan :
 appendMergePlan plan[] right = right
 appendMergePlan (passOutput plan) right =
   passOutput (appendMergePlan plan right)
-appendMergePlan (useOutput plan) right =
-  useOutput (appendMergePlan plan right)
+appendMergePlan (useOutput o plan) right =
+  useOutput o (appendMergePlan plan right)
 appendMergePlan (useEnvironment member plan) right =
   useEnvironment member (appendMergePlan plan right)
 
@@ -207,8 +209,8 @@ addEnvironmentInputs :
 addEnvironmentInputs plan[] inputs = routeEnvironmentInputs inputs
 addEnvironmentInputs (passOutput plan) inputs =
   passOutput (addEnvironmentInputs plan inputs)
-addEnvironmentInputs (useOutput plan) inputs =
-  useOutput (addEnvironmentInputs plan inputs)
+addEnvironmentInputs (useOutput o plan) inputs =
+  useOutput o (addEnvironmentInputs plan inputs)
 addEnvironmentInputs (useEnvironment member plan) inputs =
   useEnvironment member (addEnvironmentInputs plan inputs)
 
@@ -350,7 +352,7 @@ clusterOutputFoldInOrder l f c (ix Data.List.∷ indices)
 routeOperationOutputChoice :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ}
   {l : L Γ τ n} {a : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) →
   (producer : Fin n) → (outputs : List ATy') →
   a ∈ outputs →
   outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer))) →
@@ -362,36 +364,36 @@ routeOperationOutputChoice :
     (clusterOutputsInOrderChoice l f cl
       choices)
     ε (a ◅ ε)
-routeOperationOutputChoice f cl producer outputs member outputsMatch sameCluster
+routeOperationOutputChoice f order cl producer outputs member outputsMatch sameCluster
   choices[] ()
-routeOperationOutputChoice {l = l} f cl producer outputs member
+routeOperationOutputChoice {l = l} f order cl producer outputs member
   outputsMatch sameCluster
   (choices∷ {head = head} choice rest) (finHere refl)
   with choice
 ... | yes refl =
   appendMergePlan
-    (routePrefixInput
+    (routePrefixInput (order producer)
       (subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member))
     (passOutputs
       {outputs = clusterOutputsInOrderChoice l f cl rest})
 ... | no different = ⊥-elim (different sameCluster)
-routeOperationOutputChoice {l = l} f cl producer outputs member
+routeOperationOutputChoice {l = l} f order cl producer outputs member
   outputsMatch sameCluster
   (choices∷ {head = head} choice rest) (finThere occurrence)
   with choice
 ... | yes refl =
   appendMergePlan
     (passOutputs {outputs = AOut (proj₁ (proj₂ (lookupOp l head)))})
-    (routeOperationOutputChoice f cl producer outputs member
+    (routeOperationOutputChoice f order cl producer outputs member
       outputsMatch sameCluster rest occurrence)
 ... | no _ =
-  routeOperationOutputChoice f cl producer outputs member
+  routeOperationOutputChoice f order cl producer outputs member
     outputsMatch sameCluster rest occurrence
 
 routeOperationOutput :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ}
   {l : L Γ τ n} {a : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) →
   (producer : Fin n) → (outputs : List ATy') →
   a ∈ outputs →
   outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer))) →
@@ -399,9 +401,9 @@ routeOperationOutput :
   (indices : Data.List.List (Fin n)) →
   FinInList producer indices →
   MergePlan environment (clusterOutputsInOrder l f cl indices) ε (a ◅ ε)
-routeOperationOutput f cl producer outputs member outputsMatch sameCluster
+routeOperationOutput f order cl producer outputs member outputsMatch sameCluster
   indices occurrence =
-  routeOperationOutputChoice f cl producer outputs member
+  routeOperationOutputChoice f order cl producer outputs member
     outputsMatch sameCluster (clusterChoices f cl indices) occurrence
 
 prependRouted :
@@ -425,7 +427,7 @@ prependProj O (routed , reorder , plan) = refl
 routeOperationOutputsChoice :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
   {a b : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) →
   (firstProducer : Fin n) → (firstOutputs : List ATy') →
   a ∈ firstOutputs →
   firstOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l firstProducer))) →
@@ -445,15 +447,15 @@ routeOperationOutputsChoice :
       (clusterOutputsInOrderChoice l f cl
         choices)
       ε routedInputs
-routeOperationOutputsChoice f cl firstProducer firstOutputs firstMember
+routeOperationOutputsChoice f order cl firstProducer firstOutputs firstMember
   firstMatch firstSame secondProducer secondOutputs secondMember
   secondMatch secondSame different choices[] () secondOccurrence
-routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
+routeOperationOutputsChoice {l = l} f order cl firstProducer firstOutputs
   firstMember firstMatch firstSame secondProducer secondOutputs
   secondMember secondMatch secondSame different
   (choices∷ _ _) (finHere refl) (finHere refl) =
   ⊥-elim (different refl)
-routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
+routeOperationOutputsChoice {l = l} f order cl firstProducer firstOutputs
   firstMember firstMatch firstSame secondProducer secondOutputs
   secondMember secondMatch secondSame different
   (choices∷ choice rest) (finHere refl) (finThere secondOccurrence)
@@ -461,13 +463,13 @@ routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
 ... | yes refl =
   _ , perm-keep (perm-keep perm-empty) ,
   appendMergePlan
-    (routePrefixInput
+    (routePrefixInput (order firstProducer)
       (subst (λ outputTypes → _ ∈ outputTypes) firstMatch firstMember))
-    (routeOperationOutputChoice f cl secondProducer
+    (routeOperationOutputChoice f order cl secondProducer
       secondOutputs secondMember secondMatch secondSame
       rest secondOccurrence)
 ... | no notSame = ⊥-elim (notSame firstSame)
-routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
+routeOperationOutputsChoice {l = l} f order cl firstProducer firstOutputs
   firstMember firstMatch firstSame secondProducer secondOutputs
   secondMember secondMatch secondSame different
   (choices∷ choice rest) (finThere firstOccurrence) (finHere refl)
@@ -475,13 +477,13 @@ routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
 ... | yes refl =
   _ , perm-swap ,
   appendMergePlan
-    (routePrefixInput
+    (routePrefixInput (order secondProducer)
       (subst (λ outputTypes → _ ∈ outputTypes) secondMatch secondMember))
-    (routeOperationOutputChoice f cl firstProducer
+    (routeOperationOutputChoice f order cl firstProducer
       firstOutputs firstMember firstMatch firstSame
       rest firstOccurrence)
 ... | no notSame = ⊥-elim (notSame secondSame)
-routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
+routeOperationOutputsChoice {l = l} f order cl firstProducer firstOutputs
   firstMember firstMatch firstSame secondProducer secondOutputs
   secondMember secondMatch secondSame different
   (choices∷ {head = head} choice rest)
@@ -489,13 +491,13 @@ routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
   with choice
 ... | yes refl =
   prependRouted (AOut (proj₁ (proj₂ (lookupOp l head))))
-    (routeOperationOutputsChoice f cl firstProducer firstOutputs
+    (routeOperationOutputsChoice f order cl firstProducer firstOutputs
       firstMember firstMatch firstSame
       secondProducer secondOutputs secondMember
       secondMatch secondSame different rest
       firstOccurrence secondOccurrence)
 ... | no _ =
-  routeOperationOutputsChoice f cl firstProducer firstOutputs
+  routeOperationOutputsChoice f order cl firstProducer firstOutputs
     firstMember firstMatch firstSame secondProducer secondOutputs
     secondMember secondMatch secondSame different rest
     firstOccurrence secondOccurrence
@@ -503,7 +505,7 @@ routeOperationOutputsChoice {l = l} f cl firstProducer firstOutputs
 routeOperationOutputs :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
   {a b : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) →
   (firstProducer : Fin n) → (firstOutputs : List ATy') →
   a ∈ firstOutputs →
   firstOutputs ≡ AOut (proj₁ (proj₂ (lookupOp l firstProducer))) →
@@ -519,11 +521,11 @@ routeOperationOutputs :
   Σ (List ATy') λ routedInputs →
     Permutation (a ◅ b ◅ ε) routedInputs ×
     MergePlan environment (clusterOutputsInOrder l f cl indices) ε routedInputs
-routeOperationOutputs f cl firstProducer firstOutputs firstMember
+routeOperationOutputs f order cl firstProducer firstOutputs firstMember
   firstMatch firstSame secondProducer secondOutputs secondMember
   secondMatch secondSame different indices
   firstOccurrence secondOccurrence =
-  routeOperationOutputsChoice f cl firstProducer firstOutputs
+  routeOperationOutputsChoice f order cl firstProducer firstOutputs
     firstMember firstMatch firstSame
     secondProducer secondOutputs secondMember
     secondMatch secondSame different
@@ -675,7 +677,7 @@ addEnvironmentInputsInputs (passOutput {x = x} plan) inputs =
     (cong (λ weakened → weakenAllIn weakened (wno {a = x} wid))
       (addEnvironmentInputsInputs plan inputs))
     (weakenAppendLift x _ (mergePlanInputs plan) inputs)
-addEnvironmentInputsInputs (useOutput {x = x} plan) inputs =
+addEnvironmentInputsInputs (useOutput {x = x} _ plan) inputs =
   cong (λ remaining → all∷ _ remaining)
     (trans
       (cong (λ weakened → weakenAllIn weakened (wno {a = x} wid))
@@ -699,18 +701,18 @@ passOutputsEnvironmentInputs {Γ = Γ} (x ◅ O) inputs =
 
 routePrefixInputInputs :
   {Γ prefix : ctxt} {a : ATy'} →
-  (member : a ∈ prefix) →
-  mergePlanInputs (routePrefixInput {Γ = Γ} member) ≡
+  (o : ℕ) → (member : a ∈ prefix) →
+  mergePlanInputs (routePrefixInput {Γ = Γ} o member) ≡
   all∷ (appendLeftMember {Δ = Γ} member) all[]
-routePrefixInputInputs {Γ = Γ} {prefix = x ◅ prefix} (done refl ◅ _) =
+routePrefixInputInputs {Γ = Γ} {prefix = x ◅ prefix} o (done refl ◅ _) =
   cong (all∷ (done refl ◅ ε))
     (cong (λ selected → weakenAllIn selected (wno wid))
       (passOutputsNoInputs {Γ = Γ} {outputs = prefix}))
-routePrefixInputInputs {Γ = Γ} {prefix = x ◅ prefix}
+routePrefixInputInputs {Γ = Γ} {prefix = x ◅ prefix} o
   (step _ ◅ member) =
   trans
     (cong (λ selected → weakenAllIn selected (wno wid))
-      (routePrefixInputInputs {Γ = Γ} {prefix = prefix} member))
+      (routePrefixInputInputs {Γ = Γ} {prefix = prefix} o member))
     (cong (λ selected → all∷ selected all[])
       (weakenIdxUnderHead {Γ = prefix ◅◅ Γ} {x = x}
         (appendLeftMember {Δ = Γ} member)))
@@ -722,14 +724,14 @@ allInWeakenEmpty all[] _ = refl
 
 routePrefixAppendInputs :
   {Γ prefix outputs : ctxt} {a : ATy'} →
-  (member : a ∈ prefix) →
+  (o : ℕ) → (member : a ∈ prefix) →
   mergePlanInputs
-    (appendMergePlan (routePrefixInput {Γ = Γ} member)
+    (appendMergePlan (routePrefixInput {Γ = Γ} o member)
       (passOutputs {Γ = Γ} {outputs = outputs})) ≡
   all∷ (appendLeftMember {Δ = Γ} (appendLeftMember {Δ = outputs} member))
     all[]
 routePrefixAppendInputs {Γ = Γ} {prefix = x ◅ prefix} {outputs = outputs}
-  (done refl ◅ _) =
+  o (done refl ◅ _) =
   cong₂ (λ w rest → all∷ w rest) refl
     (allInWeakenEmpty
       (mergePlanInputs
@@ -737,11 +739,11 @@ routePrefixAppendInputs {Γ = Γ} {prefix = x ◅ prefix} {outputs = outputs}
           (passOutputs {Γ = Γ} {outputs = outputs})))
       (wno wid))
 routePrefixAppendInputs {Γ = Γ} {prefix = x ◅ prefix} {outputs = outputs}
-  (step _ ◅ member) =
+  o (step _ ◅ member) =
   trans
     (cong (λ selected → weakenAllIn selected (wno wid))
       (routePrefixAppendInputs {Γ = Γ} {prefix = prefix} {outputs = outputs}
-        member))
+        o member))
     (cong (λ selected → all∷ selected all[])
       (weakenIdxUnderHead {Γ = (prefix ◅◅ outputs) ◅◅ Γ} {x = x}
         (appendLeftMember {Δ = Γ}
@@ -850,7 +852,7 @@ clusterOutputMemberInOrder {l = l} f cl producer outputs member outputsMatch
 routeOperationOutputChoiceInputs :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ}
   {l : L Γ τ n} {a : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) →
   (producer : Fin n) → (outputs : List ATy') →
   (member : a ∈ outputs) →
   (outputsMatch : outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer)))) →
@@ -859,29 +861,30 @@ routeOperationOutputChoiceInputs :
   (choices : ClusterChoices f cl indices) →
   (occurrence : FinInList producer indices) →
   mergePlanInputs
-    (routeOperationOutputChoice {environment = environment} {l = l} f cl
+    (routeOperationOutputChoice {environment = environment} {l = l} f order cl
       producer outputs member outputsMatch sameCluster choices occurrence) ≡
   all∷ (appendLeftMember {Δ = environment}
          (clusterOutputMemberInOrder {l = l} f cl producer outputs member
            outputsMatch sameCluster choices occurrence))
     all[]
-routeOperationOutputChoiceInputs f cl producer outputs member outputsMatch
+routeOperationOutputChoiceInputs f order cl producer outputs member outputsMatch
   sameCluster choices[] ()
-routeOperationOutputChoiceInputs {environment = environment} {l = l} f cl
+routeOperationOutputChoiceInputs {environment = environment} {l = l} f order cl
   producer outputs member
   outputsMatch sameCluster (choices∷ {head = head} (yes refl) rest) (finHere refl) =
   routePrefixAppendInputs {Γ = environment}
     {outputs = clusterOutputsInOrderChoice l f cl rest}
+    (order producer)
     (subst (λ outputTypes → _ ∈ outputTypes) outputsMatch member)
-routeOperationOutputChoiceInputs {l = l} f cl producer outputs member
+routeOperationOutputChoiceInputs {l = l} f order cl producer outputs member
   outputsMatch sameCluster (choices∷ {head = head} (no different) rest) (finHere refl) =
   ⊥-elim (different sameCluster)
-routeOperationOutputChoiceInputs {environment = environment} {l = l} f cl
+routeOperationOutputChoiceInputs {environment = environment} {l = l} f order cl
   producer outputs member outputsMatch sameCluster
   (choices∷ {head = head} (yes refl) rest) (finThere occurrence) =
   trans
     (passAppendInputs {O1 = AOut (proj₁ (proj₂ (lookupOp l head)))}
-      (routeOperationOutputChoice {environment = environment} {l = l} f cl
+      (routeOperationOutputChoice {environment = environment} {l = l} f order cl
         producer outputs member outputsMatch sameCluster rest occurrence))
     (trans
       (cong
@@ -890,17 +893,17 @@ routeOperationOutputChoiceInputs {environment = environment} {l = l} f cl
             (clusterOutputsInOrderChoice l f cl rest)
             (liftAllIn (AOut (proj₁ (proj₂ (lookupOp l head)))) selected))
         (routeOperationOutputChoiceInputs {environment = environment} {l = l}
-          f cl producer outputs member outputsMatch sameCluster rest occurrence))
+          f order cl producer outputs member outputsMatch sameCluster rest occurrence))
       (cong (λ selected → all∷ selected all[])
         (memberAssocAppendRight
           (AOut (proj₁ (proj₂ (lookupOp l head))))
           (clusterOutputsInOrderChoice l f cl rest) {Γ = environment}
           (clusterOutputMemberInOrder {l = l} f cl producer outputs member
             outputsMatch sameCluster rest occurrence))))
-routeOperationOutputChoiceInputs {environment = environment} {l = l} f cl
+routeOperationOutputChoiceInputs {environment = environment} {l = l} f order cl
   producer outputs member outputsMatch sameCluster
   (choices∷ {head = head} (no _) rest) (finThere occurrence) =
-  routeOperationOutputChoiceInputs {environment = environment} {l = l} f cl
+  routeOperationOutputChoiceInputs {environment = environment} {l = l} f order cl
     producer outputs member outputsMatch sameCluster rest occurrence
 
 concatMapMember :
@@ -1714,14 +1717,6 @@ deriveOperationEnvironment l s (_ , (_ , (scalarOrders , _))) ix =
     (DataflowGraph.operationContexts (dataflowGraph l) ix)
     (scalarOrders ix)
 
-selectSources :
-  {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
-  {Δ inputs : ctxt} →
-  AllIn Δ inputs → Sources l Δ → Sources l inputs
-selectSources all[] sources = sources[]
-selectSources (all∷ member rest) sources =
-  sources∷ (sourceAt sources member) (selectSources rest sources)
-
 data InputSourceLocation
      {Γ : ctxt} {τ : List ATy'} {n : ℕ}
      (l : L Γ τ n) (s : Solution l)
@@ -2060,13 +2055,14 @@ mapInputEvidenceOperationChoice {Γ = Γ} {l = l} {s = s} {a = a}
   in
   operationInputEvidence ε (arr _ ◅ ε)
     (record
-      { routing = routePrefixInput prefixMember
+      { routing = routePrefixInput (Solution.outputOrder s producer) prefixMember
       ; reorder = perm-keep perm-empty
       })
     (all∷ combinedMember all[])
     (sym
       (cong (unpermuteAllIn (perm-keep perm-empty))
         (routePrefixInputInputs {Γ = clusterEnvironment l s cl}
+          (Solution.outputOrder s producer)
           prefixMember)))
     entryMatch sources operationSourcesMatch
     (inputSources∷
@@ -2425,7 +2421,7 @@ splitInputLocations {l = l} {s = s} {cl = cl}
               (clusterOutputFoldInOrder l (Solution.clusterOf s) cl prior))
             prefixMatch)
           (addEnvironmentInputs
-            (routeOperationOutput (Solution.clusterOf s) cl producer outputs
+            (routeOperationOutput (Solution.clusterOf s) (Solution.outputOrder s) cl producer outputs
               member outputsMatch sameCluster prior occurrence)
             (all∷ second all[]))
     ; reorder = perm-keep (perm-keep perm-empty)
@@ -2443,7 +2439,7 @@ splitInputLocations {l = l} {s = s} {cl = cl}
               (clusterOutputFoldInOrder l (Solution.clusterOf s) cl prior))
             prefixMatch)
           (addEnvironmentInputs
-            (routeOperationOutput (Solution.clusterOf s) cl producer outputs
+            (routeOperationOutput (Solution.clusterOf s) (Solution.outputOrder s) cl producer outputs
               member outputsMatch sameCluster prior occurrence)
             (all∷ first all[]))
     ; reorder = perm-swap
@@ -2456,7 +2452,7 @@ splitInputLocations {l = l} {s = s} {cl = cl}
     secondSame secondOccurrence)
   different =
   let routed , reorder , plan =
-        routeOperationOutputs (Solution.clusterOf s) cl
+        routeOperationOutputs (Solution.clusterOf s) (Solution.outputOrder s) cl
           firstProducer firstOutputs firstMember firstMatch firstSame
           secondProducer secondOutputs secondMember secondMatch secondSame
           different prior firstOccurrence secondOccurrence
@@ -2502,14 +2498,15 @@ constraintFusibleOrders :
   (ix : Fin n) →
   FusibleOrder s
     (DataflowGraph.operationFusibleEdges (dataflowGraph l) ix)
-constraintFusibleOrders (_ , (orders , _)) = orders
+constraintFusibleOrders {l = l} {s = s} (_ , (orders , _)) ix =
+  subst (FusibleOrder s) (fusibleEdgesAgree l ix) (orders ix)
 
 constraintOperationTraversals :
   {Γ : ctxt} {τ : List ATy'} {n : ℕ} {l : L Γ τ n}
   {s : Solution l} →
   Constraint l s → (ix : Fin n) → operationTraversalAt l s ix
 constraintOperationTraversals
-  (_ , (_ , (_ , (_ , (_ , (traversals , _)))))) =
+  (_ , (_ , (_ , ((_ , (_ , (traversals , _))) , _)))) =
   traversals
 
 sourcesBeforeTransport :
@@ -2721,20 +2718,20 @@ weakenReassocLift x O1 O2 Y =
 
 routePrefixAppendMerge :
   {Γ O1 O2 E I : ctxt} {a : ATy'} →
-  (m : a ∈ O1) → (Q : MergePlan Γ O2 E I) →
-  mergePlanInputs (appendMergePlan (routePrefixInput {Γ = Γ} m) Q) ≡
+  (o : ℕ) → (m : a ∈ O1) → (Q : MergePlan Γ O2 E I) →
+  mergePlanInputs (appendMergePlan (routePrefixInput {Γ = Γ} o m) Q) ≡
   all∷ (appendLeftMember {Δ = Γ} (appendLeftMember {Δ = O2} m))
     (reassocAllIn O1 O2 (liftAllIn O1 (mergePlanInputs Q)))
-routePrefixAppendMerge {Γ = Γ} {O1 = x ◅ O1} {O2 = O2} (done refl ◅ _) Q =
+routePrefixAppendMerge {Γ = Γ} {O1 = x ◅ O1} {O2 = O2} o (done refl ◅ _) Q =
   cong₂ (λ w rest → all∷ w rest) refl
     (trans
       (cong (λ selected → weakenAllIn selected (wno {a = x} wid))
         (passAppendInputs {O1 = O1} Q))
       (weakenReassocLift x O1 O2 (mergePlanInputs Q)))
-routePrefixAppendMerge {Γ = Γ} {O1 = x ◅ O1} {O2 = O2} (step _ ◅ m) Q =
+routePrefixAppendMerge {Γ = Γ} {O1 = x ◅ O1} {O2 = O2} o (step _ ◅ m) Q =
   trans
     (cong (λ selected → weakenAllIn selected (wno {a = x} wid))
-      (routePrefixAppendMerge {Γ = Γ} {O1 = O1} {O2 = O2} m Q))
+      (routePrefixAppendMerge {Γ = Γ} {O1 = O1} {O2 = O2} o m Q))
     (cong₂ (λ w rest → all∷ w rest)
       (weakenIdxUnderHead {Γ = (O1 ◅◅ O2) ◅◅ Γ} {x = x}
         (appendLeftMember {Δ = Γ} (appendLeftMember {Δ = O2} m)))
@@ -2758,7 +2755,7 @@ prependInputs {O2 = O2} O p plan =
 routeTwoMergeInputs :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
   {a b : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) →
   (firstProducer : Fin n) → (firstOutputs : List ATy') →
   (firstMember : a ∈ firstOutputs) →
   (firstMatch :
@@ -2778,7 +2775,7 @@ routeTwoMergeInputs :
     Σ (List ATy') (λ routed →
       Permutation (a ◅ b ◅ ε) routed ×
       MergePlan environment (clusterOutputsInOrderChoice l f cl choices) ε routed)) →
-  routeOperationOutputsChoice f cl firstProducer firstOutputs firstMember
+  routeOperationOutputsChoice f order cl firstProducer firstOutputs firstMember
     firstMatch firstSame secondProducer secondOutputs secondMember
     secondMatch secondSame different choices firstOccurrence
     secondOccurrence ≡ result →
@@ -2791,14 +2788,14 @@ routeTwoMergeInputs :
               (clusterOutputMemberInOrder f cl secondProducer secondOutputs
                 secondMember secondMatch secondSame choices secondOccurrence))
             all[])
-routeTwoMergeInputs f cl firstProducer firstOutputs firstMember firstMatch
+routeTwoMergeInputs f order cl firstProducer firstOutputs firstMember firstMatch
   firstSame secondProducer secondOutputs secondMember secondMatch secondSame
   different choices[] () secondOccurrence result eqR
-routeTwoMergeInputs f cl firstProducer firstOutputs firstMember firstMatch
+routeTwoMergeInputs f order cl firstProducer firstOutputs firstMember firstMatch
   firstSame secondProducer secondOutputs secondMember secondMatch secondSame
   different (choices∷ _ _) (finHere refl) (finHere refl) result eqR =
   ⊥-elim (different refl)
-routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
+routeTwoMergeInputs {l = l} f order cl firstProducer firstOutputs firstMember
   firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
   secondSame different (choices∷ {head = head} (yes refl) rest)
   (finHere refl) (finThere secondOccurrence) result eqR =
@@ -2807,9 +2804,9 @@ routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
                    (mergePlanInputs (proj₂ (proj₂ R)))) (sym eqR))
     (cong (unpermuteAllIn (perm-keep (perm-keep perm-empty)))
       (trans
-        (routePrefixAppendMerge
+        (routePrefixAppendMerge (order firstProducer)
           (subst (λ outputTypes → _ ∈ outputTypes) firstMatch firstMember)
-          (routeOperationOutputChoice f cl secondProducer secondOutputs
+          (routeOperationOutputChoice f order cl secondProducer secondOutputs
             secondMember secondMatch secondSame rest secondOccurrence))
         (cong₂ (λ w rest' → all∷ w rest') refl
           (trans
@@ -2820,7 +2817,7 @@ routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
                        (liftAllIn
                          (AOut (proj₁ (proj₂ (lookupOp l firstProducer))))
                          z))
-              (routeOperationOutputChoiceInputs f cl secondProducer
+              (routeOperationOutputChoiceInputs f order cl secondProducer
                 secondOutputs secondMember secondMatch secondSame rest
                 secondOccurrence))
             (cong (λ v → all∷ v all[])
@@ -2829,12 +2826,12 @@ routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
                 (clusterOutputsInOrderChoice l f cl rest)
                 (clusterOutputMemberInOrder f cl secondProducer secondOutputs
                   secondMember secondMatch secondSame rest secondOccurrence)))))))
-routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
+routeTwoMergeInputs {l = l} f order cl firstProducer firstOutputs firstMember
   firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
   secondSame different (choices∷ {head = head} (no notSame) rest)
   (finHere refl) (finThere secondOccurrence) result eqR =
   ⊥-elim (notSame firstSame)
-routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
+routeTwoMergeInputs {l = l} f order cl firstProducer firstOutputs firstMember
   firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
   secondSame different (choices∷ {head = head} (yes refl) rest)
   (finThere firstOccurrence) (finHere refl) result eqR =
@@ -2843,9 +2840,9 @@ routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
                    (mergePlanInputs (proj₂ (proj₂ R)))) (sym eqR))
     (cong (unpermuteAllIn perm-swap)
       (trans
-        (routePrefixAppendMerge
+        (routePrefixAppendMerge (order secondProducer)
           (subst (λ outputTypes → _ ∈ outputTypes) secondMatch secondMember)
-          (routeOperationOutputChoice f cl firstProducer firstOutputs
+          (routeOperationOutputChoice f order cl firstProducer firstOutputs
             firstMember firstMatch firstSame rest firstOccurrence))
         (cong₂ (λ w rest' → all∷ w rest') refl
           (trans
@@ -2856,7 +2853,7 @@ routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
                        (liftAllIn
                          (AOut (proj₁ (proj₂ (lookupOp l secondProducer))))
                          z))
-              (routeOperationOutputChoiceInputs f cl firstProducer
+              (routeOperationOutputChoiceInputs f order cl firstProducer
                 firstOutputs firstMember firstMatch firstSame rest
                 firstOccurrence))
             (cong (λ v → all∷ v all[])
@@ -2865,20 +2862,20 @@ routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
                 (clusterOutputsInOrderChoice l f cl rest)
                 (clusterOutputMemberInOrder f cl firstProducer firstOutputs
                   firstMember firstMatch firstSame rest firstOccurrence)))))))
-routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
+routeTwoMergeInputs {l = l} f order cl firstProducer firstOutputs firstMember
   firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
   secondSame different (choices∷ {head = head} (no notSame) rest)
   (finThere firstOccurrence) (finHere refl) result eqR =
   ⊥-elim (notSame secondSame)
-routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
+routeTwoMergeInputs {l = l} f order cl firstProducer firstOutputs firstMember
   firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
   secondSame different (choices∷ {head = head} (yes refl) rest)
   (finThere firstOccurrence) (finThere secondOccurrence) result eqR =
-  let t = routeOperationOutputsChoice f cl firstProducer firstOutputs
+  let t = routeOperationOutputsChoice f order cl firstProducer firstOutputs
             firstMember firstMatch firstSame secondProducer secondOutputs
             secondMember secondMatch secondSame different rest
             firstOccurrence secondOccurrence
-      ih = routeTwoMergeInputs f cl firstProducer firstOutputs
+      ih = routeTwoMergeInputs f order cl firstProducer firstOutputs
              firstMember firstMatch firstSame secondProducer secondOutputs
              secondMember secondMatch secondSame different rest
              firstOccurrence secondOccurrence t refl
@@ -2912,11 +2909,11 @@ routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
                  (clusterOutputMemberInOrder f cl secondProducer secondOutputs
                    secondMember secondMatch secondSame rest
                    secondOccurrence))))))
-routeTwoMergeInputs {l = l} f cl firstProducer firstOutputs firstMember
+routeTwoMergeInputs {l = l} f order cl firstProducer firstOutputs firstMember
   firstMatch firstSame secondProducer secondOutputs secondMember secondMatch
   secondSame different (choices∷ {head = head} (no _) rest)
   (finThere firstOccurrence) (finThere secondOccurrence) result eqR =
-  routeTwoMergeInputs f cl firstProducer firstOutputs firstMember firstMatch
+  routeTwoMergeInputs f order cl firstProducer firstOutputs firstMember firstMatch
     firstSame secondProducer secondOutputs secondMember secondMatch
     secondSame different rest firstOccurrence secondOccurrence result eqR
 
@@ -2948,7 +2945,7 @@ clusterOutputPrefixMember f cl prior prefix prefixMatch producer occurrence
 routeOperationInputs :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
   {a b : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) → (prior : Data.List.List (Fin n)) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) → (prior : Data.List.List (Fin n)) →
   (producer : Fin n) → (outputs : List ATy') → (member : b ∈ outputs) →
   (outputsMatch : outputs ≡ AOut (proj₁ (proj₂ (lookupOp l producer)))) →
   (sameCluster : f producer ≡ cl) →
@@ -2956,7 +2953,7 @@ routeOperationInputs :
   (environmentMember : a ∈ environment) →
   mergePlanInputs
     (addEnvironmentInputs
-      (routeOperationOutput {environment = environment} f cl producer outputs
+      (routeOperationOutput {environment = environment} f order cl producer outputs
         member outputsMatch sameCluster prior occurrence)
       (all∷ environmentMember all[])) ≡
   all∷ (appendLeftMember {Δ = environment}
@@ -2965,11 +2962,11 @@ routeOperationInputs :
        (all∷ (appendRightMember
                {Γ = clusterOutputsInOrder l f cl prior} {Δ = environment}
                environmentMember) all[])
-routeOperationInputs {environment = environment} {l = l} f cl prior producer
+routeOperationInputs {environment = environment} {l = l} f order cl prior producer
   outputs member outputsMatch sameCluster occurrence environmentMember =
   trans
     (addEnvironmentInputsInputs
-      (routeOperationOutput {environment = environment} f cl producer outputs
+      (routeOperationOutput {environment = environment} f order cl producer outputs
         member outputsMatch sameCluster prior occurrence)
       (all∷ environmentMember all[]))
     (cong
@@ -2977,13 +2974,13 @@ routeOperationInputs {environment = environment} {l = l} f cl prior producer
         (liftAllIn (clusterOutputsInOrder l f cl prior)
           (all∷ environmentMember all[])))
       (routeOperationOutputChoiceInputs {environment = environment} {l = l}
-        f cl producer outputs member outputsMatch sameCluster
+        f order cl producer outputs member outputsMatch sameCluster
         (clusterChoices f cl prior) occurrence))
 
 routePrefixEnvInputs :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
   {a b : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) → (prior : Data.List.List (Fin n)) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) → (prior : Data.List.List (Fin n)) →
   (prefix : ctxt) →
   (prefixMatch : clusterOutputFold l f cl prior ε ≡ prefix) →
   (producer : Fin n) → (outputs : List ATy') → (member : a ∈ outputs) →
@@ -2995,7 +2992,7 @@ routePrefixEnvInputs :
     (mergePlanInputs
       (transportMergePlan (trans (sym (clusterOutputFoldInOrder l f cl prior)) prefixMatch)
         (addEnvironmentInputs
-          (routeOperationOutput {environment = environment} f cl producer outputs
+          (routeOperationOutput {environment = environment} f order cl producer outputs
             member outputsMatch sameCluster prior occurrence)
           (all∷ environmentMember all[])))) ≡
   all∷ (appendLeftMember {Γ = prefix} {Δ = environment}
@@ -3004,7 +3001,7 @@ routePrefixEnvInputs :
            sameCluster))
        (all∷ (appendRightMember {Γ = prefix} {Δ = environment} environmentMember)
              all[])
-routePrefixEnvInputs {environment = environment} {l = l} f cl prior prefix
+routePrefixEnvInputs {environment = environment} {l = l} f order cl prior prefix
   prefixMatch producer outputs member outputsMatch sameCluster occurrence
   environmentMember =
   trans
@@ -3012,7 +3009,7 @@ routePrefixEnvInputs {environment = environment} {l = l} f cl prior prefix
       (transportMergePlanInputs
         (trans (sym (clusterOutputFoldInOrder l f cl prior)) prefixMatch)
         (addEnvironmentInputs
-          (routeOperationOutput {environment = environment} f cl producer outputs
+          (routeOperationOutput {environment = environment} f order cl producer outputs
             member outputsMatch sameCluster prior occurrence)
           (all∷ environmentMember all[]))))
     (trans
@@ -3020,7 +3017,7 @@ routePrefixEnvInputs {environment = environment} {l = l} f cl prior prefix
         (trans (sym (clusterOutputFoldInOrder l f cl prior)) prefixMatch)
         (mergePlanInputs
           (addEnvironmentInputs
-            (routeOperationOutput {environment = environment} f cl producer outputs
+            (routeOperationOutput {environment = environment} f order cl producer outputs
               member outputsMatch sameCluster prior occurrence)
             (all∷ environmentMember all[]))))
       (trans
@@ -3028,7 +3025,7 @@ routePrefixEnvInputs {environment = environment} {l = l} f cl prior prefix
           (subst (λ context → AllIn (context ◅◅ environment) _)
             (trans (sym (clusterOutputFoldInOrder l f cl prior)) prefixMatch))
           (cong (unpermuteAllIn (perm-keep (perm-keep perm-empty)))
-            (routeOperationInputs {environment = environment} {l = l} f cl prior
+            (routeOperationInputs {environment = environment} {l = l} f order cl prior
               producer outputs member outputsMatch sameCluster occurrence
               environmentMember)))
         (trans
@@ -3062,7 +3059,7 @@ permKeepKeepIdentity (all∷ p (all∷ q all[])) = refl
 routeEnvPrefixInputs :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
   {a b : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) → (prior : Data.List.List (Fin n)) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) → (prior : Data.List.List (Fin n)) →
   (prefix : ctxt) →
   (prefixMatch : clusterOutputFold l f cl prior ε ≡ prefix) →
   (producer : Fin n) → (outputs : List ATy') → (member : b ∈ outputs) →
@@ -3075,7 +3072,7 @@ routeEnvPrefixInputs :
       (transportMergePlan
         (trans (sym (clusterOutputFoldInOrder l f cl prior)) prefixMatch)
         (addEnvironmentInputs
-          (routeOperationOutput {environment = environment} f cl producer outputs
+          (routeOperationOutput {environment = environment} f order cl producer outputs
             member outputsMatch sameCluster prior occurrence)
           (all∷ environmentMember all[])))) ≡
   all∷ (appendRightMember {Γ = prefix} {Δ = environment} environmentMember)
@@ -3085,7 +3082,7 @@ routeEnvPrefixInputs :
                  (subst (λ outputTypes → b ∈ outputTypes) outputsMatch member)
                  sameCluster))
              all[])
-routeEnvPrefixInputs {environment = environment} {l = l} f cl prior prefix
+routeEnvPrefixInputs {environment = environment} {l = l} f order cl prior prefix
   prefixMatch producer outputs member outputsMatch sameCluster occurrence
   environmentMember =
   cong (unpermuteAllIn perm-swap)
@@ -3094,17 +3091,17 @@ routeEnvPrefixInputs {environment = environment} {l = l} f cl prior prefix
         (mergePlanInputs
           (transportMergePlan (trans (sym (clusterOutputFoldInOrder l f cl prior)) prefixMatch)
             (addEnvironmentInputs
-              (routeOperationOutput {environment = environment} f cl producer outputs
+              (routeOperationOutput {environment = environment} f order cl producer outputs
                 member outputsMatch sameCluster prior occurrence)
               (all∷ environmentMember all[]))))))
-      (routePrefixEnvInputs {environment = environment} {l = l} f cl prior prefix
+      (routePrefixEnvInputs {environment = environment} {l = l} f order cl prior prefix
         prefixMatch producer outputs member outputsMatch sameCluster occurrence
         environmentMember))
 
 routePrefixPrefixInputs :
   {environment Γ : ctxt} {τ : List ATy'} {n m : ℕ} {l : L Γ τ n}
   {a b : ATy'} →
-  (f : Fin n → Fin m) → (cl : Fin m) → (prior : Data.List.List (Fin n)) →
+  (f : Fin n → Fin m) → (order : Fin n → ℕ) → (cl : Fin m) → (prior : Data.List.List (Fin n)) →
   (prefix : ctxt) →
   (prefixMatch : clusterOutputFold l f cl prior ε ≡ prefix) →
   (firstProducer : Fin n) → (firstOutputs : List ATy') →
@@ -3122,7 +3119,7 @@ routePrefixPrefixInputs :
     Σ (List ATy') (λ routed →
       Permutation (a ◅ b ◅ ε) routed ×
       MergePlan environment (clusterOutputsInOrder l f cl prior) ε routed)) →
-  routeOperationOutputs {environment = environment} f cl firstProducer
+  routeOperationOutputs {environment = environment} f order cl firstProducer
     firstOutputs firstMember firstMatch firstSame secondProducer secondOutputs
     secondMember secondMatch secondSame different prior firstOccurrence
     secondOccurrence
@@ -3143,7 +3140,7 @@ routePrefixPrefixInputs :
                  (subst (λ outputTypes → b ∈ outputTypes) secondMatch secondMember)
                  secondSame))
              all[])
-routePrefixPrefixInputs {environment = environment} {l = l} f cl prior prefix
+routePrefixPrefixInputs {environment = environment} {l = l} f order cl prior prefix
   prefixMatch firstProducer firstOutputs firstMember firstMatch firstSame
   secondProducer secondOutputs secondMember secondMatch secondSame different
   firstOccurrence secondOccurrence route eqRoute =
@@ -3159,7 +3156,7 @@ routePrefixPrefixInputs {environment = environment} {l = l} f cl prior prefix
       (trans
         (cong (subst (λ context → AllIn (context ◅◅ environment) _)
                 (trans (sym (clusterOutputFoldInOrder l f cl prior)) prefixMatch))
-          (routeTwoMergeInputs {environment = environment} {l = l} f cl
+          (routeTwoMergeInputs {environment = environment} {l = l} f order cl
             firstProducer firstOutputs firstMember firstMatch firstSame
             secondProducer secondOutputs secondMember secondMatch secondSame
             different (clusterChoices f cl prior) firstOccurrence
@@ -3387,7 +3384,7 @@ gatherEnvPrefixEvidence {l = l} {s = s} {a = a} cl {indicesEnv} ix prefix prior
        (trans (composeAllInTwoIdentity inputs)
          (sym (routeEnvPrefixInputs {environment = clusterEnvironment l s cl}
            {l = l}
-           (Solution.clusterOf s) cl prior prefix prefixMatch
+           (Solution.clusterOf s) (Solution.outputOrder s) cl prior prefix prefixMatch
            valuesProducer valuesOutputs valuesMember valuesMatch valuesSame
            (earlier valuesBefore) indicesEnv)))
        entryMatch sources operationSourcesMatch
@@ -3468,7 +3465,7 @@ gatherPrefixEnvEvidence {l = l} {s = s} {a = a} cl ix prefix prior prefixMatch
        (trans (composeAllInTwoIdentity inputs)
          (sym (routePrefixEnvInputs {environment = clusterEnvironment l s cl}
            {l = l}
-           (Solution.clusterOf s) cl prior prefix prefixMatch
+           (Solution.clusterOf s) (Solution.outputOrder s) cl prior prefix prefixMatch
            indicesProducer indicesOutputs indicesMember indicesMatch indicesSame
            (earlier indicesBefore) valuesEnv)))
        entryMatch sources operationSourcesMatch
@@ -3534,7 +3531,7 @@ gatherPrefixPrefixEvidence {l = l} {s = s} {a = a} cl ix prefix prior prefixMatc
   valuesSame valuesSourceMatch different earlier sameCluster =
   let route =
         routeOperationOutputs {environment = clusterEnvironment l s cl}
-          (Solution.clusterOf s) cl
+          (Solution.clusterOf s) (Solution.outputOrder s) cl
           indicesProducer indicesOutputs indicesMember indicesMatch indicesSame
           valuesProducer valuesOutputs valuesMember valuesMatch valuesSame
           different prior
@@ -3569,7 +3566,7 @@ gatherPrefixPrefixEvidence {l = l} {s = s} {a = a} cl ix prefix prior prefixMatc
        (trans (composeAllInTwoIdentity inputs)
          (sym (routePrefixPrefixInputs
            {environment = clusterEnvironment l s cl}
-           (Solution.clusterOf s) cl prior prefix prefixMatch
+           (Solution.clusterOf s) (Solution.outputOrder s) cl prior prefix prefixMatch
            indicesProducer indicesOutputs indicesMember indicesMatch indicesSame
            valuesProducer valuesOutputs valuesMember valuesMatch valuesSame
            different (earlier indicesBefore) (earlier valuesBefore)
