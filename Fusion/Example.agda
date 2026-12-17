@@ -24,7 +24,7 @@ foo = alet
   (op (Generate (prim 10) (prim (λ i → i))) all[])
   (op (Map (prim (λ x → x))) (all∷ (done refl ◅ ε) all[]))
 
--- result of analyze
+-- A possible (the optimal) solution: vertically fuse Generate into Map.
 solutionFoo : Solution (foo {Γ = ε})
 solutionFoo = record
   { m = 1
@@ -36,6 +36,7 @@ solutionFoo = record
       Fin.zero → true
       _ → false
   }
+-- check that the solution satisfies the constraints
 solutionFooValid : Constraint (foo {Γ = ε}) solutionFoo
 solutionFooValid = toWitness {a? = analyze (foo {Γ = ε}) solutionFoo} tt
 

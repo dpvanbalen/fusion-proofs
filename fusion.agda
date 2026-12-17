@@ -81,7 +81,7 @@ wholePipelineSound = Pipeline.wholePipelineSound
 
 ----------------------
 -- Correctness indicators of the individual passes
--- These are not proofs of correctness, but in they show that none of the passes are implemented as an identity,
+-- These are not proofs of correctness, but they show that none of the passes are implemented as an identity,
 -- and that the outputs are of the expected size/shape. In combination with the soundness proofs, they make a strong
 -- argument for full correctness, even though all they do is compare counts.
 ----------------------
